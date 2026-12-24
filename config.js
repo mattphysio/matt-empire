@@ -290,7 +290,7 @@ const PEOPLES = {
 
 /* ---------- 9. 開局與全域規則 ---------- */
 const RULES = {
-  tick: 20, maxPop: 160, queue: 8, refund: 1.0, repairCost: 0.4, maxPlayers: 8,
+  tick: 20, maxPop: 160, queue: 30, refund: 1.0, repairCost: 0.4, maxPlayers: 8,
   start: { stage: 'hamlet', resources: { grain: 220, timber: 220, iron: 60, silver: 60 }, units: { peasant: 5, outrider: 1 }, buildings: { hall: 1 } },
   maps: { small: 72, medium: 96, large: 128 },
   /* 地圖種類：lake 湖泊門檻加值、forest 樹林門檻加值（越低越密）、stray 零星樹木、dry 乾草門檻 */

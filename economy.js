@@ -113,7 +113,10 @@ class Economy {
     const cost = C.costOf(this.ctx(o), 'unit', type), why = b.queue.length >= C.RULES.queue ? '佇列已滿' : !this.afford(o, cost) ? '資源不足' : ''; if (why) { this.emit('blocked', { owner: o, reason: why }); return false; }
     this.pay(o, cost); b.queue.push({ type, p: 0, cost, time: C.timeOf(this.ctx(o), 'unit', type) * this.pace.time }); return true;
   }
-  cancelTrain(o, id) { const b = this.w.buildings.get(id); if (b && b.owner === o && b.queue.length) this.pay(o, b.queue.pop().cost, -1); }
+  /* 取消一位並退款；指定 type 就取消該兵種最後排的那位 */
+  cancelTrain(o, id, type) { const b = this.w.buildings.get(id); if (!b || b.owner !== o) return; for (let i = b.queue.length - 1; i >= 0; i--) if (!type || b.queue[i].type === type) { this.pay(o, b.queue.splice(i, 1)[0].cost, -1); return; } }
+  /* 把某兵種排到最前面；已經訓練的進度會保留 */
+  prioritize(o, id, type) { const b = this.w.buildings.get(id); if (!b || b.owner !== o) return; b.queue = b.queue.filter(q => q.type === type).concat(b.queue.filter(q => q.type !== type)); }
   setRally(o, id, x, y) { const b = this.w.buildings.get(id); if (b && b.owner === o) b.rally = { x, y }; }
   clearRally(o, id) { const b = this.w.buildings.get(id); if (b && b.owner === o) delete b.rally; }
   /* 會訓練士兵的建築（議事堂除外） */

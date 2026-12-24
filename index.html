@@ -63,7 +63,7 @@ h1,h2,h3,.serif{font-family:"Noto Serif TC","Songti TC","PMingLiU",serif}
 #acts button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:3px 2px 4px;border-radius:6px;background:var(--card);border:2px solid var(--line);line-height:1.15;overflow:hidden}
 #acts img{height:36px;max-width:64px;object-fit:contain;margin-bottom:2px;-webkit-touch-callout:none;pointer-events:none}#acts b{font-size:14px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #acts small{display:flex;justify-content:center;gap:3px;letter-spacing:-.3px;font-size:13px;min-height:17px;color:var(--soft)}.c{display:inline-flex;align-items:center;gap:2px}.c svg{width:12px;height:12px}.lack{color:#b3281a}#acts small{gap:2px}#acts small .c{gap:1px}#acts small .c svg{width:11px;height:11px}
-#acts kbd{position:absolute;left:4px;top:3px;font:600 13px/1 system-ui;color:#8b7c5a}#acts .no img,#acts .no b{opacity:.42}#acts .on{border-color:var(--red);background:#f5d9c8}#acts .uu{border-color:#6d4a86}#acts button:hover{background:#fffaf0}
+#acts button>*{pointer-events:none}#acts [data-n]{pointer-events:auto;position:absolute;right:0;top:0;min-width:42px;height:36px;display:grid;place-items:center;font-weight:800;font-size:15px;color:#fff;background:#2f5a4d;border-radius:0 3px 0 9px}#acts .no [data-n]{opacity:.45}@keyframes hit{0%{transform:scale(.93);filter:brightness(1.25)}}.hit{animation:hit .16s ease-out}#queue:not([hidden]){position:absolute;left:8px;right:8px;bottom:8px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}#queue button{position:relative;flex:none;display:flex;align-items:center;gap:5px;height:46px;padding-left:6px;border-radius:8px;overflow:hidden;background:#1f2629e0;color:var(--paper);border:1px solid #ffffff30;font-size:14px}#queue button:first-child{border-color:#8ec3ff}#queue i{position:absolute;left:0;bottom:0;height:5px;background:#8ec3ff}#queue img{height:34px;width:30px;object-fit:contain}#queue i,#queue img,#queue b{pointer-events:none}#queue span{min-width:42px;height:46px;display:grid;place-items:center;background:#ffffff1c;font-size:16px}@media(pointer:coarse){#queue:not([hidden]){right:62px;bottom:64px}}#acts kbd{position:absolute;left:4px;top:3px;font:600 13px/1 system-ui;color:#8b7c5a}#acts .no img,#acts .no b{opacity:.42}#acts .on{border-color:var(--red);background:#f5d9c8}#acts .uu{border-color:#6d4a86}#acts button:hover{background:#fffaf0}
 #map{padding:8px;background:var(--ink)}#mini{width:176px;height:176px;display:block;border-radius:4px;touch-action:none;cursor:pointer}
 #tip{position:fixed;z-index:5;width:290px;background:var(--ink);color:var(--paper);border-radius:7px;padding:11px 14px;pointer-events:none;box-shadow:0 6px 20px #0007;font-size:14px}#tip h4{margin:0;font-size:17px;display:flex;justify-content:space-between}#tip p{margin:4px 0 0}#tip .cost{display:flex;flex-wrap:wrap;gap:3px 12px;font-weight:700;font-size:15px}#tip .c svg{width:16px;height:16px}#tip .lack,#tip .why{color:#ffab93}#tip kbd{font:600 14px system-ui;border:1px solid #7b8688;border-radius:3px;padding:0 6px}
 .sheet{position:fixed;inset:0;background:#141a1ce6;display:grid;place-items:center;overflow:auto;padding:16px;z-index:6}.sheet>div{background:var(--paper);border-radius:9px;padding:20px;width:100%;max-width:440px}.sheet h2{margin:0 0 6px;font-size:32px;line-height:1.1}.sheet p{margin:0 0 10px}.sheet ul{margin:0 0 14px;padding-left:1.2em}
@@ -72,11 +72,11 @@ h1,h2,h3,.serif{font-family:"Noto Serif TC","Songti TC","PMingLiU",serif}
 <section id="game" hidden>
 <div id="top"><div id="t-res"></div><div id="t-who"><canvas id="t-crest" width="60" height="60"></canvas><span id="t-people"></span><span id="t-stage"></span></div><span id="t-time">0:00</span><span id="t-score"></span>
 <div id="t-btn"><button id="t-idle">閒置農民 0</button><button id="t-army">全軍</button><button id="t-speed">1×</button><button id="t-drag">拖曳：框選</button><button id="t-sound">音效開</button><button id="t-menu">選單</button></div></div>
-<div id="view"><canvas id="cv"></canvas><div id="log"></div><div id="toast" hidden></div><button id="v-x" hidden></button><div id="pad"><button id="v-home" aria-label="回到議事堂">家</button><button id="v-in" aria-label="放大">＋</button><button id="v-out" aria-label="縮小">－</button></div></div>
+<div id="view"><canvas id="cv"></canvas><div id="log"></div><div id="toast" hidden></div><div id="queue" hidden></div><button id="v-x" hidden></button><div id="pad"><button id="v-home" aria-label="回到議事堂">家</button><button id="v-in" aria-label="放大">＋</button><button id="v-out" aria-label="縮小">－</button></div></div>
 <div id="dock"><div id="who"><canvas id="p-face" width="160" height="160"></canvas><p id="p-name"></p><div><div id="p-hp"><div><span id="p-bar"></span></div><span id="p-num"></span></div><div id="p-stats"></div></div><p id="p-desc"></p><div id="chips"></div></div><div id="acts"></div><div id="map"><canvas id="mini" aria-label="小地圖"></canvas></div></div>
 </section>
 <div id="tip" hidden></div>
-<div class="sheet" id="menu" hidden><div><h2>暫停</h2><p id="m-info"></p><div id="m-who"></div><ul><li><b>左鍵</b>點選或框選，<b>右鍵</b>移動、攻擊、採集、施工</li><li><b>A</b> 攻擊移動　<b>S</b> 停止　<b>H</b> 堅守　<b>P</b> 巡邏　<b>G</b> 駐紮</li><li><b>Q W E R T…</b> 對應面板上的按鈕，<b>B</b> 敲警鐘</li><li><b>Ctrl 或 Shift＋數字</b>編隊，按數字選回，連按兩下跳過去</li><li><b>方向鍵</b>、滑鼠靠邊、右鍵拖曳移動畫面，滾輪縮放</li><li><b>句號鍵</b>找閒置農民，<b>Home</b> 回議事堂，<b>空白鍵</b>暫停</li><li>手機：單指拖曳移動，雙指縮放；<b>按住約半秒再拖</b>可框選；點人選取後，點目標下指令</li><li>集合點：選議事堂或兵營，按<b>集合點</b>再點地圖（電腦可直接按右鍵）</li></ul><button class="go" data-m="resume">回到遊戲</button><button class="go b" id="m-give" data-m="give">投降</button><button class="go b" data-m="quit">回大廳（保留進度）</button></div></div>
+<div class="sheet" id="menu" hidden><div><h2>暫停</h2><p id="m-info"></p><div id="m-who"></div><ul><li><b>左鍵</b>點選或框選，<b>右鍵</b>移動、攻擊、採集、施工</li><li><b>A</b> 攻擊移動　<b>S</b> 停止　<b>H</b> 堅守　<b>P</b> 巡邏　<b>G</b> 駐紮</li><li><b>Q W E R T…</b> 對應面板上的按鈕，<b>B</b> 敲警鐘</li><li><b>Ctrl 或 Shift＋數字</b>編隊，按數字選回，連按兩下跳過去</li><li><b>方向鍵</b>、滑鼠靠邊、右鍵拖曳移動畫面，滾輪縮放</li><li><b>句號鍵</b>找閒置農民，<b>Home</b> 回議事堂，<b>空白鍵</b>暫停</li><li>手機：單指拖曳移動，雙指縮放；<b>按住約半秒再拖</b>可框選；點人選取後，點目標下指令</li><li>訓練：點兵種排 1 位，點右上角 <b>+5</b> 排 5 位（電腦按 Shift）；佇列裡點名字優先訓練，點 ✕ 取消一位</li><li>集合點：選議事堂或兵營，按<b>集合點</b>再點地圖（電腦可直接按右鍵）</li></ul><button class="go" data-m="resume">回到遊戲</button><button class="go b" id="m-give" data-m="give">投降</button><button class="go b" data-m="quit">回大廳（保留進度）</button></div></div>
 <style>
 #report>div{max-width:760px}#report h3{margin:18px 0 6px;font-size:18px}#report .s{overflow-x:auto}#report table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}#report th,#report td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}#report th:first-child,#report td:first-child{text-align:left}#report td i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:7px;border:1px solid #0004}#report .best{font-weight:700;color:var(--red)}
 .tl{display:grid;grid-template-columns:8.5em minmax(0,1fr);gap:8px;align-items:center;margin-bottom:6px}.tl div{position:relative;height:28px;background:#d9cba6;border-radius:4px;overflow:hidden}.tl i{position:absolute;top:0;bottom:0;font-style:normal;font-size:13px;line-height:28px;padding-left:7px;color:#fff;white-space:nowrap;overflow:hidden;border-right:2px solid var(--paper)}#r-army svg{width:100%;display:block}#r-army text{font:13px system-ui;fill:#655a43}
@@ -84,15 +84,15 @@ h1,h2,h3,.serif{font-family:"Noto Serif TC","Songti TC","PMingLiU",serif}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 <div class="sheet" id="report" hidden><div><h2 id="r-title"></h2><p id="r-why"></p><h3>戰鬥</h3><div class="s" id="r-war"></div><h3>採集總量</h3><div class="s" id="r-eco"></div><h3>時期演進</h3><div id="r-time"></div><h3>兵力變化（以造價計）</h3><div id="r-army"></div><div class="two"><button class="go" id="r-again">再來一局</button><button class="go b" id="r-lobby">回大廳</button></div></div></div>
-<script src="config.js"></script>
-<script src="art-units.js"></script>
-<script src="art-world.js"></script>
-<script src="world.js"></script>
-<script src="economy.js"></script>
-<script src="tech.js"></script>
-<script src="combat.js"></script>
-<script src="ai.js"></script>
-<script src="save.js"></script>
-<script src="ui.js"></script>
-<script src="main.js"></script>
+<script src="config.js?v=48c7af8e"></script>
+<script src="art-units.js?v=1573cc5c"></script>
+<script src="art-world.js?v=600d201c"></script>
+<script src="world.js?v=2fe1ee8f"></script>
+<script src="economy.js?v=fe5c0b3a"></script>
+<script src="tech.js?v=9cde0ff0"></script>
+<script src="combat.js?v=4b3c2166"></script>
+<script src="ai.js?v=8505c067"></script>
+<script src="save.js?v=5ef230a3"></script>
+<script src="ui.js?v=338727d4"></script>
+<script src="main.js?v=8ee2eb3e"></script>
 </body></html>
