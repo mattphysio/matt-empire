@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>麥特帝國</title>
+<meta name="claude:search" content="麥特帝國是一款原創的網頁即時戰略遊戲（RTS），題材是中世紀歷史。玩家從宋、蒙古、高麗、大越、吳哥、威尼斯、瑞士邦聯等十二個民族選一個，採集糧食、木材、鐵與銀，建造據點、演進時期、研究科技、訓練軍隊，可和電腦結盟，最多八國同場，也能限時比分數。畫面全部由程式繪製，有戰爭迷霧、小地圖與戰後統計。">
+<style>
+:root{color-scheme:light;--ink:#1f2629;--ink2:#303b3f;--paper:#ece2cb;--card:#f8f1df;--line:#b7a476;--red:#a63d28;--jade:#2f5a4d;--soft:#655a43}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none;background:var(--ink);color:#26211a;font:15px/1.45 system-ui,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif}
+button,select{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible,select:focus-visible{outline:3px solid #e0a03a;outline-offset:1px}
+[hidden]{display:none!important}
+h1,h2,h3,.serif{font-family:"Noto Serif TC","Songti TC","PMingLiU",serif}
+/* 大廳 */
+#lobby{position:fixed;inset:0;overflow:auto;background:var(--paper)}
+#hero{position:relative;height:clamp(150px,27vh,240px);overflow:hidden;background:#d58a5a}
+#hero svg{position:absolute;inset:0;width:100%;height:100%}
+#hero h1{position:absolute;left:max(20px,calc(50% - 540px));top:clamp(18px,4vh,40px);margin:0;font-size:clamp(46px,8vw,76px);line-height:1;color:#2b1c18;letter-spacing:.08em}
+#hero p{position:absolute;left:max(22px,calc(50% - 536px));top:calc(clamp(18px,4vh,40px) + clamp(54px,9vw,88px));margin:0;font-weight:600;color:#2b1c18}
+#set{max-width:1112px;margin:auto;padding:18px 16px 32px;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:24px}
+#set h2{font-size:19px;margin:0 0 8px}
+#peoples{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin-bottom:14px}
+#peoples button{display:flex;flex-direction:column;align-items:center;padding:8px 2px;border-radius:6px;background:var(--card);border:2px solid var(--line);line-height:1.25}
+#peoples canvas{width:48px;height:48px;margin-bottom:4px}#peoples small{color:var(--soft);font-size:13px}
+#peoples [aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}#peoples [aria-pressed=true] small{color:#cbbf9f}
+#detail{background:var(--card);border-radius:8px;padding:16px;border:1px solid var(--line)}
+#detail header{display:grid;grid-template-columns:76px minmax(0,1fr);gap:14px;align-items:center}#detail header canvas{width:76px;height:76px}#detail h3{margin:0;font-size:26px;line-height:1.1}#detail header p{margin:4px 0 0}
+#detail dl{display:grid;grid-template-columns:5em minmax(0,1fr);gap:7px 10px;margin:14px 0 0}#detail dt{color:var(--red);font-weight:700}#detail dd{margin:0}#detail small{color:var(--soft);font-size:14px}
+.row{margin-bottom:13px}.row>span{display:block;font-weight:700;margin-bottom:5px}
+.seg{display:flex;gap:5px}.seg button{flex:1;min-height:44px;border-radius:6px;background:var(--card);border:2px solid var(--line);font-weight:600}.seg [aria-pressed=true]{background:var(--jade);border-color:var(--jade);color:#fff}
+.slot{display:grid;grid-template-columns:12px minmax(0,.9fr) minmax(0,1.35fr) minmax(0,.9fr);gap:6px;align-items:center;margin-bottom:5px}.slot i{height:34px;border-radius:3px;border:1px solid #0003}.slot select{width:100%;min-height:44px;border-radius:6px;background:var(--card);border:2px solid var(--line);padding:0 6px;font-size:16px;font-weight:600}.hint{margin:5px 0 0;color:var(--soft);font-size:14px}#t-score{font-weight:700;color:#ffb39c}#t-score.lead{color:#a9d59a}
+#s-note{color:var(--soft);margin:0 0 14px}
+.go{display:block;width:100%;min-height:54px;border-radius:6px;background:var(--red);color:#fff;font-weight:700;font-size:19px}.go.b{background:var(--ink2);margin-top:8px;font-size:16px;min-height:46px}.go:disabled{opacity:.7}
+@media(max-width:860px){#set{grid-template-columns:minmax(0,1fr)}#peoples{grid-template-columns:repeat(4,minmax(0,1fr))}#peoples small{display:none}}
+</style></head><body>
+<section id="lobby"><div id="hero"><svg viewBox="0 0 1200 240" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e7a868"/><stop offset="1" stop-color="#f3d3a2"/></linearGradient></defs>
+<path fill="url(#sky)" d="M0 0h1200v240H0z"/><circle cx="905" cy="120" r="46" fill="#fbe9c6"/>
+<path fill="#c98d68" d="M0 170q120-60 250-30t240-40 250 30 230-50 230 40v120H0z"/><path fill="#8c6455" d="M0 196q160-60 310-24t260-44 280 36 350-54v130H0z"/><path fill="#4d433f" d="M0 226q190-52 400-22t330-34 470-20v90H0z"/>
+<g fill="#2b2624"><path d="M640 190l6-66h44l6 66zM632 124h72v-12h-10v6h-12v-6h-14v6h-12v-6h-12v6h-12zM860 170l4-44h30l4 44zM856 126h46v-9h-46zM1056 156l3-30h20l3 30zM1053 126h32v-7h-32z"/><path d="M0 240v-8q200-46 400-20t330-34 470-20v82z"/></g>
+<g fill="#a63d28"><path d="M650 112q-8-22 8-34 0 12 8 14 4-14 0-26 24 16 18 46zM868 117q-5-14 5-22 1 8 5 9 3-9 0-17 16 11 12 30zM1061 119q-3-9 3-14 1 5 4 6 2-6 0-11 10 7 8 19z"/></g><g fill="#f0b04a"><path d="M660 112q-4-12 5-19 6 8 6 19zM873 117q-2-8 4-12 4 6 4 12z"/></g>
+<g fill="none" stroke="#3a302c" stroke-linecap="round" opacity=".55"><path stroke-width="13" d="M668 66q-14-24 8-40t-4-40"/><path stroke-width="8" d="M880 84q-9-16 6-28t-2-32"/><path stroke-width="5" d="M1069 98q-6-12 4-20t0-24"/></g></svg>
+<h1>麥特帝國</h1><p>點起烽火，守住你的據點。</p></div>
+<div id="set"><div><h2>選擇民族</h2><div id="peoples"></div><div id="detail"><header><canvas id="d-crest" width="152" height="152"></canvas><div><h3 id="d-name"></h3><p id="d-region"></p></div></header><p id="d-history"></p><dl id="d-list"></dl></div></div>
+<div><h2>對局設定</h2><div class="row"><span>幾國同場（含你）</span><div class="seg" id="s-count"></div></div><div class="row"><span>盟友與敵國</span><div id="s-slots"></div><p class="hint" id="s-lv"></p></div><div class="row" id="r-foes"><span>敵國之間</span><div class="seg" id="s-foes"></div></div><div class="row"><span>節奏</span><div class="seg" id="s-pace"></div></div><div class="row"><span>限時</span><div class="seg" id="s-limit"></div><p class="hint" id="s-pnote"></p></div><div class="row"><span>地圖種類</span><div class="seg wrap" id="s-map"></div><p class="hint" id="s-mnote"></p><div id="s-pv"><canvas id="s-prev" width="256" height="256" role="img" aria-label="地圖預覽"></canvas><div><p class="hint" id="s-pcap"></p><button id="s-new">換一張</button></div></div></div><div class="row"><span>地圖視野</span><div class="seg" id="s-sight"></div><p class="hint" id="s-vnote"></p></div><div class="row"><span>地圖大小</span><div class="seg" id="s-size"></div></div><div class="row"><span>起始資源</span><div class="seg" id="s-start"></div></div><p id="s-note"></p><button class="go b" id="resume" hidden style="margin:0 0 8px"></button><button class="go" id="start">開始對局</button></div></div></section>
+
+<style>
+#game{position:fixed;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;user-select:none;-webkit-user-select:none}
+#top{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:5px 10px;background:var(--ink);color:var(--paper);font-variant-numeric:tabular-nums}
+#t-res{display:flex;flex-wrap:wrap;gap:2px 14px}#t-res span{display:flex;align-items:center;gap:5px}#t-res svg{width:20px;height:20px}#t-res b{font-size:16px;min-width:2.2em}#t-res small{color:#a9b3ae;font-size:13px;min-width:2em}.full{color:#ff9d84}
+#t-who{display:flex;align-items:center;gap:7px;font-weight:700}#t-who canvas{width:30px;height:30px}#t-time{font-weight:700;font-size:17px}
+#t-btn{margin-left:auto;display:flex;flex-wrap:wrap;gap:5px}#t-btn button{min-height:36px;padding:0 11px;border-radius:5px;background:var(--ink2);font-weight:600;font-size:14px}#t-btn .hot{background:var(--red)}
+#view{position:relative;background:#000}#cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+#m-who{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:5px;margin:4px 0 10px}#m-who span{display:flex;align-items:center;gap:7px;background:var(--card);border-radius:5px;padding:5px 8px;border-left:4px solid #2f6fc0}#m-who .ally{border-color:#23793b}#m-who .foe{border-color:#b3261e}#m-who i{width:16px;height:16px;border-radius:3px;border:1px solid #0004}#m-who small{margin-left:auto;color:var(--soft)}#game{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}#pad,#v-x{display:none}@media(pointer:coarse){#pad{position:absolute;right:8px;bottom:10px;display:grid;gap:7px}#pad button,#v-x{min-height:46px;border-radius:8px;background:#1f2629cc;color:var(--paper);font-size:19px;font-weight:700;border:1px solid #ffffff30}#pad button{width:46px}#v-x:not([hidden]){display:block;position:absolute;left:8px;bottom:10px;padding:0 14px;font-size:15px}}#log{position:absolute;left:10px;top:10px;display:flex;flex-direction:column;gap:4px;align-items:flex-start;max-width:min(430px,60vw)}#log button{background:#1f2629d9;color:var(--paper);border-radius:4px;padding:4px 10px;font-size:14px;text-align:left}#log .bad{background:#a63d28e6}
+#toast{position:absolute;left:50%;top:12px;transform:translateX(-50%);background:var(--red);color:#fff;font-weight:700;padding:8px 16px;border-radius:5px;pointer-events:none;max-width:80vw;text-align:center}
+#dock{display:grid;grid-template-columns:minmax(280px,1.05fr) minmax(0,2fr) auto;background:var(--paper);border-top:3px solid var(--line);height:196px}
+#who{display:grid;grid-template-columns:92px minmax(0,1fr);gap:2px 12px;padding:9px 12px;border-right:1px solid var(--line);align-content:start;overflow:auto}
+#s-map{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr))}#s-pv{display:flex;gap:12px;align-items:center;margin-top:8px}#s-prev{width:150px;height:150px;border:2px solid var(--line);border-radius:6px;flex:none}#s-new{min-height:44px;padding:0 16px;margin-top:8px;border-radius:6px;background:var(--card);border:2px solid var(--line);font-weight:600}#s-new:disabled{opacity:.45}#d-unit{float:right;width:100px;height:100px;margin:-4px 0 4px 10px}#p-face{width:92px;height:92px;background:var(--card);border:2px solid var(--line);border-radius:6px;grid-row:1/3}#p-name{font-size:18px;font-weight:700;margin:0;line-height:1.25}
+#p-hp{display:flex;align-items:center;gap:8px;font-size:14px;font-variant-numeric:tabular-nums}#p-hp div{flex:1;height:9px;border-radius:5px;background:#cbb98c;overflow:hidden;max-width:150px}#p-bar{display:block;height:100%;background:#4c8a3f}
+#p-stats{display:flex;flex-wrap:wrap;gap:1px 13px;font-weight:700;font-variant-numeric:tabular-nums}#p-stats small{font-weight:500;color:var(--soft);margin-right:4px;font-size:13px}
+#p-desc{grid-column:1/-1;margin:3px 0 0;font-size:14px;color:var(--soft);line-height:1.35}#chips{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}#chips button{display:flex;align-items:center;gap:4px;min-height:32px;padding:0 8px 0 4px;border-radius:5px;background:var(--card);border:1px solid var(--line);font-size:14px;font-weight:600}#chips img{height:24px;width:24px;object-fit:contain}
+#acts{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));grid-auto-rows:86px;gap:5px;padding:8px;overflow:auto;align-content:start}
+#acts button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:3px 2px 4px;border-radius:6px;background:var(--card);border:2px solid var(--line);line-height:1.15;overflow:hidden}
+#acts img{height:36px;max-width:64px;object-fit:contain;margin-bottom:2px;-webkit-touch-callout:none;pointer-events:none}#acts b{font-size:14px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#acts small{display:flex;justify-content:center;gap:3px;letter-spacing:-.3px;font-size:13px;min-height:17px;color:var(--soft)}.c{display:inline-flex;align-items:center;gap:2px}.c svg{width:12px;height:12px}.lack{color:#b3281a}#acts small{gap:2px}#acts small .c{gap:1px}#acts small .c svg{width:11px;height:11px}
+#acts kbd{position:absolute;left:4px;top:3px;font:600 13px/1 system-ui;color:#8b7c5a}#acts .no img,#acts .no b{opacity:.42}#acts .on{border-color:var(--red);background:#f5d9c8}#acts .uu{border-color:#6d4a86}#acts button:hover{background:#fffaf0}
+#map{padding:8px;background:var(--ink)}#mini{width:176px;height:176px;display:block;border-radius:4px;touch-action:none;cursor:pointer}
+#tip{position:fixed;z-index:5;width:290px;background:var(--ink);color:var(--paper);border-radius:7px;padding:11px 14px;pointer-events:none;box-shadow:0 6px 20px #0007;font-size:14px}#tip h4{margin:0;font-size:17px;display:flex;justify-content:space-between}#tip p{margin:4px 0 0}#tip .cost{display:flex;flex-wrap:wrap;gap:3px 12px;font-weight:700;font-size:15px}#tip .c svg{width:16px;height:16px}#tip .lack,#tip .why{color:#ffab93}#tip kbd{font:600 14px system-ui;border:1px solid #7b8688;border-radius:3px;padding:0 6px}
+.sheet{position:fixed;inset:0;background:#141a1ce6;display:grid;place-items:center;overflow:auto;padding:16px;z-index:6}.sheet>div{background:var(--paper);border-radius:9px;padding:20px;width:100%;max-width:440px}.sheet h2{margin:0 0 6px;font-size:32px;line-height:1.1}.sheet p{margin:0 0 10px}.sheet ul{margin:0 0 14px;padding-left:1.2em}
+@media(max-width:900px){#dock{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto 98px;height:auto}#who{grid-template-columns:52px minmax(0,1fr);height:128px;border:0;padding:7px 9px}#p-face{width:52px;height:52px}#p-name{font-size:16px}#acts{grid-column:1/-1;grid-row:2;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:104px;padding:5px 8px}#map{padding:5px}#mini{width:118px;height:118px}#t-res{gap:2px 9px}#t-res small,#t-drag+#t-sound{display:none}#top{gap:3px 9px;padding:4px 7px}#t-btn{margin-left:0}#t-people{display:none}}
+</style>
+<section id="game" hidden>
+<div id="top"><div id="t-res"></div><div id="t-who"><canvas id="t-crest" width="60" height="60"></canvas><span id="t-people"></span><span id="t-stage"></span></div><span id="t-time">0:00</span><span id="t-score"></span>
+<div id="t-btn"><button id="t-idle">閒置農民 0</button><button id="t-army">全軍</button><button id="t-speed">1×</button><button id="t-drag">拖曳：框選</button><button id="t-sound">音效開</button><button id="t-menu">選單</button></div></div>
+<div id="view"><canvas id="cv"></canvas><div id="log"></div><div id="toast" hidden></div><button id="v-x" hidden></button><div id="pad"><button id="v-home" aria-label="回到議事堂">家</button><button id="v-in" aria-label="放大">＋</button><button id="v-out" aria-label="縮小">－</button></div></div>
+<div id="dock"><div id="who"><canvas id="p-face" width="160" height="160"></canvas><p id="p-name"></p><div><div id="p-hp"><div><span id="p-bar"></span></div><span id="p-num"></span></div><div id="p-stats"></div></div><p id="p-desc"></p><div id="chips"></div></div><div id="acts"></div><div id="map"><canvas id="mini" aria-label="小地圖"></canvas></div></div>
+</section>
+<div id="tip" hidden></div>
+<div class="sheet" id="menu" hidden><div><h2>暫停</h2><p id="m-info"></p><div id="m-who"></div><ul><li><b>左鍵</b>點選或框選，<b>右鍵</b>移動、攻擊、採集、施工</li><li><b>A</b> 攻擊移動　<b>S</b> 停止　<b>H</b> 堅守　<b>P</b> 巡邏　<b>G</b> 駐紮</li><li><b>Q W E R T…</b> 對應面板上的按鈕，<b>B</b> 敲警鐘</li><li><b>Ctrl 或 Shift＋數字</b>編隊，按數字選回，連按兩下跳過去</li><li><b>方向鍵</b>、滑鼠靠邊、右鍵拖曳移動畫面，滾輪縮放</li><li><b>句號鍵</b>找閒置農民，<b>Home</b> 回議事堂，<b>空白鍵</b>暫停</li><li>手機：單指拖曳移動，雙指縮放；<b>按住約半秒再拖</b>可框選；點人選取後，點目標下指令</li><li>集合點：選議事堂或兵營，按<b>集合點</b>再點地圖（電腦可直接按右鍵）</li></ul><button class="go" data-m="resume">回到遊戲</button><button class="go b" id="m-give" data-m="give">投降</button><button class="go b" data-m="quit">回大廳（保留進度）</button></div></div>
+<style>
+#report>div{max-width:760px}#report h3{margin:18px 0 6px;font-size:18px}#report .s{overflow-x:auto}#report table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}#report th,#report td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}#report th:first-child,#report td:first-child{text-align:left}#report td i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:7px;border:1px solid #0004}#report .best{font-weight:700;color:var(--red)}
+.tl{display:grid;grid-template-columns:8.5em minmax(0,1fr);gap:8px;align-items:center;margin-bottom:6px}.tl div{position:relative;height:28px;background:#d9cba6;border-radius:4px;overflow:hidden}.tl i{position:absolute;top:0;bottom:0;font-style:normal;font-size:13px;line-height:28px;padding-left:7px;color:#fff;white-space:nowrap;overflow:hidden;border-right:2px solid var(--paper)}#r-army svg{width:100%;display:block}#r-army text{font:13px system-ui;fill:#655a43}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:18px}.two .go{margin:0;min-height:50px;font-size:17px}@media(max-width:560px){#report .hide{display:none}.tl{grid-template-columns:minmax(0,1fr);gap:2px}#report th,#report td{padding:6px 5px;font-size:14px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+<div class="sheet" id="report" hidden><div><h2 id="r-title"></h2><p id="r-why"></p><h3>戰鬥</h3><div class="s" id="r-war"></div><h3>採集總量</h3><div class="s" id="r-eco"></div><h3>時期演進</h3><div id="r-time"></div><h3>兵力變化（以造價計）</h3><div id="r-army"></div><div class="two"><button class="go" id="r-again">再來一局</button><button class="go b" id="r-lobby">回大廳</button></div></div></div>
+<script src="config.js"></script>
+<script src="art-units.js"></script>
+<script src="art-world.js"></script>
+<script src="world.js"></script>
+<script src="economy.js"></script>
+<script src="tech.js"></script>
+<script src="combat.js"></script>
+<script src="ai.js"></script>
+<script src="save.js"></script>
+<script src="ui.js"></script>
+<script src="main.js"></script>
+</body></html>
