@@ -237,19 +237,19 @@ class Camera {
       if (this.pts.size === 2) { const [a, b] = [...this.pts.values()]; this.box = null; this.drag = { pinch: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 }; return; } if (this.pts.size > 2) return;
       const d = this.drag = { x: p.x, y: p.y, cx: this.x, cy: this.y, moved: false, halt: gliding, touch, button: e.button, shift: e.shiftKey, box: e.button === 0 && (e.shiftKey || this.mode === 'box'), vx: 0, vy: 0, lx: p.x, ly: p.y, t: performance.now() };
       /* 長按再拖＝框選，不必切換模式 */
-      if (touch && !d.box && (!on.canBox || on.canBox())) this.press = setTimeout(() => { if (this.drag !== d || d.moved) return; d.box = d.held = true; this.box = { x0: d.x - 16, y0: d.y - 16, x1: d.x + 16, y1: d.y + 16 }; if (root.navigator && navigator.vibrate) navigator.vibrate(15); }, 380);
+      if (e.button === 0 && !d.box && (!on.canBox || on.canBox())) this.press = setTimeout(() => { if (this.drag !== d || d.moved) return; d.box = d.held = true; this.box = { x0: d.x - 16, y0: d.y - 16, x1: d.x + 16, y1: d.y + 16 }; if (root.navigator && navigator.vibrate) navigator.vibrate(15); }, touch ? 380 : 300);
     });
     cv.addEventListener('pointermove', e => {
       const p = pos(e); this.mouse = p; if (!this.pts.has(e.pointerId) || !this.drag) return; this.pts.set(e.pointerId, p); const d = this.drag;
       if (d.pinch) {   // 雙指：縮放，同時跟著兩指中點平移
         if (this.pts.size < 2) return; const [a, b] = [...this.pts.values()], q = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2; this.jump(this.x - (mx - d.mx) / this.z, this.y - (my - d.my) / this.z); this.zoomAt(mx, my, q / d.pinch); d.pinch = q; d.mx = mx; d.my = my; return;
       }
-      if (!d.moved) { if (Math.hypot(p.x - d.x, p.y - d.y) < (d.touch ? 12 : 6)) return; d.moved = true; still(); if (d.touch && !d.box) { d.x = d.lx = p.x; d.y = d.ly = p.y; } }
+      if (!d.moved) { if (Math.hypot(p.x - d.x, p.y - d.y) < (d.touch ? 12 : 6)) return; d.moved = true; still(); if (!d.box) cv.style.cursor = 'grabbing'; if (d.touch && !d.box) { d.x = d.lx = p.x; d.y = d.ly = p.y; } }
       if (d.box) { this.box = { x0: Math.min(d.x, p.x), y0: Math.min(d.y, p.y), x1: Math.max(d.x, p.x), y1: Math.max(d.y, p.y) }; return; }
       const now = performance.now(), dt = Math.max(1, now - d.t), k = Math.min(1, dt / 40); d.vx += ((p.x - d.lx) / dt - d.vx) * k; d.vy += ((p.y - d.ly) / dt - d.vy) * k; d.lx = p.x; d.ly = p.y; d.t = now; this.jump(d.cx - (p.x - d.x) / this.z, d.cy - (p.y - d.y) / this.z);
     });
     const end = e => {
-      if (!this.pts.delete(e.pointerId)) return; still(); const d = this.drag, p = pos(e);
+      if (!this.pts.delete(e.pointerId)) return; still(); cv.style.cursor = ''; const d = this.drag, p = pos(e);
       if (!d || d.pinch) { const q = [...this.pts.values()][0]; this.drag = q ? { x: q.x, y: q.y, cx: this.x, cy: this.y, moved: true, touch: true, vx: 0, vy: 0, lx: q.x, ly: q.y, t: performance.now() } : null; return; }   // 放開一指後，另一指可以接著拖
       this.drag = null; if (e.type === 'pointercancel') { this.box = null; return; }
       if (this.box) { const b = this.box; this.box = null; on.box(this.wx(b.x0), this.wy(b.y0), this.wx(b.x1), this.wy(b.y1), d.shift); if (d.touch && !d.held) this.mode = 'pan'; }
@@ -257,12 +257,14 @@ class Camera {
       else if (!d.halt) { if (d.button === 2) on.order(this.wx(p.x), this.wy(p.y)); else if (d.button === 0) { const now = performance.now(), dbl = now - last < 350 && Math.hypot(p.x - lx, p.y - ly) < 24; last = now; lx = p.x; ly = p.y; on.tap(this.wx(p.x), this.wy(p.y), { shift: d.shift, double: dbl, touch: d.touch }); } }
     };
     cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
-    cv.addEventListener('wheel', e => { e.preventDefault(); const p = pos(e); if (e.deltaX && !e.ctrlKey) { this.jump(this.x + e.deltaX / this.z, this.y + e.deltaY / this.z); return; } this.zoomAt(p.x, p.y, e.ctrlKey ? Math.exp(-e.deltaY * 0.01) : e.deltaY < 0 ? 1.12 : 0.89); }, { passive: false });
+    cv.addEventListener('wheel', e => { e.preventDefault(); const p = pos(e), now = performance.now();
+      /* 觸控板：兩指滑動＝移動、兩指開合＝縮放；滑鼠滾輪＝縮放 */
+      if (!e.ctrlKey && e.deltaMode === 0 && (e.deltaX || Math.abs(e.deltaY) < 40 || !Number.isInteger(e.deltaY) && Math.abs(e.deltaY) < 90)) this.pad = now; if (!e.ctrlKey && now - (this.pad || -1e9) < 350) { this.pad = now; this.fling = null; this.jump(this.x + e.deltaX / this.z, this.y + e.deltaY / this.z); return; } this.zoomAt(p.x, p.y, e.ctrlKey ? Math.exp(-e.deltaY * 0.01) : e.deltaY < 0 ? 1.12 : 0.89); }, { passive: false });
     root.addEventListener('keydown', e => { if (!/INPUT|SELECT|TEXTAREA/.test(e.target.tagName || '')) this.keys[e.key.toLowerCase()] = true; });
     root.addEventListener('keyup', e => { delete this.keys[e.key.toLowerCase()]; }); root.addEventListener('blur', () => { this.keys = {}; });
   }
   /* edge＝滑鼠在視窗中的位置；靠近邊緣時捲動畫面 */
-  tick(dt) { const F = this.fling; if (F) { const k = Math.exp(-dt * 4.5); this.jump(this.x - F.x * dt / this.z, this.y - F.y * dt / this.z); F.x *= k; F.y *= k; if (Math.hypot(F.x, F.y) < 25) this.fling = null; } const k = (a, b) => (this.keys[a] || (this.wasd && this.keys[b]) ? 1 : 0), e = this.drag ? null : this.edge, x = k('arrowright', 'd') - k('arrowleft', 'a') + (e ? (e[0] > root.innerWidth - 5) - (e[0] < 5) : 0), y = k('arrowdown', 's') - k('arrowup', 'w') + (e ? (e[1] > root.innerHeight - 4) - (e[1] < 4) : 0); if (x || y) this.jump(this.x + x * 640 * dt / this.z, this.y + y * 640 * dt / this.z); }
+  tick(dt) { const F = this.fling; if (F) { const k = Math.exp(-dt * 4.5); this.jump(this.x - F.x * dt / this.z, this.y - F.y * dt / this.z); F.x *= k; F.y *= k; if (Math.hypot(F.x, F.y) < 25) this.fling = null; } const k = (a, b) => (this.keys[a] || (this.wasd && this.keys[b]) ? 1 : 0), e = this.drag ? null : this.edge, x = k('arrowright', 'd') - k('arrowleft', 'a') + (e ? (e[0] > root.innerWidth - 14) - (e[0] < 14) : 0), y = k('arrowdown', 's') - k('arrowup', 'w') + (e ? (e[1] > root.innerHeight - 10) - (e[1] < 5) : 0); if (x || y) this.jump(this.x + x * 640 * dt / this.z, this.y + y * 640 * dt / this.z); }
 }
 
 /* ---------- 小地圖：點擊或拖曳跳轉鏡頭 ---------- */

@@ -23,7 +23,7 @@ class Game {
     this.camera = new root.WORLD.Camera(this.world, canvas); this.minimap = new root.WORLD.Minimap(this.world, minimap, this.camera, 0);
     this.renderer = new root.WORLD.Renderer(this.world, canvas, this.camera, 0);
     this.commander = new root.COMBAT.Commander(this.world, this.eco, this.war, this.tech, this.camera, 0);
-    if (root.matchMedia && root.matchMedia('(pointer: coarse)').matches) this.camera.mode = 'pan';
+    let drag = null; try { drag = localStorage.getItem('matt-empire-drag'); } catch (e) { /* 無法讀取就用預設 */ } const touch = root.matchMedia && root.matchMedia('(pointer: coarse)').matches; this.camera.mode = !touch && drag === 'box' ? 'box' : 'pan';
     const s = this.world.starts[0]; this.camera.jump(s.x, s.y + 1.5);
     this.stats = players.map(() => ({ kills: 0, lost: 0, razed: 0, trained: 0, built: 0, peak: 0, stages: [{ stage: this.eco.players[0].stage, time: 0 }], army: [], out: null }));
     this.record();
