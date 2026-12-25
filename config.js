@@ -308,6 +308,8 @@ const RULES = {
     known:  { name: '地形已知', desc: '一開始就看得到地形和資源，敵軍仍要偵察。' },
     open:   { name: '地圖全開', desc: '沒有迷霧，敵國的一舉一動都看得到。' }
   },
+  /* 出生位置：同隊大致在同一區、兩隊之間空一點；wobble 讓間距與離中央的遠近不規則 */
+  spacing: { ally: 0.85, foe: 1.2, wobble: 0.16, depth: 0.05 },
   mapNames: { small: '小（72 格）', medium: '中（96 格）', large: '大（128 格）' },
   startLevels: { lean: { name: '拮据', mul: 0.7 }, normal: { name: '標準', mul: 1 }, rich: { name: '富足', mul: 3 } },
   /* 議事堂市集：市鎮時期起人人可用，避免某種資源採光後整場僵住；威尼斯改用自己的商約 */

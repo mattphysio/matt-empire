@@ -19,13 +19,19 @@ function makeNoise(seed) {
   return (x, y, s) => { x /= s; y /= s; const a = Math.floor(x), b = Math.floor(y), u = x - a, v = y - b, m = u * u * (3 - 2 * u), n = v * v * (3 - 2 * v); return (at(a, b) * (1 - m) + at(a + 1, b) * m) * (1 - n) + (at(a, b + 1) * (1 - m) + at(a + 1, b + 1) * m) * n; };
 }
 
-/* 同隊的出生點排在一起：回傳每位玩家坐第幾個位置 */
-function seating(teams) { const seats = []; teams.map((_, i) => i).sort((a, b) => teams[a] - teams[b] || a - b).forEach((p, i) => { seats[p] = i; }); return seats; }
+/* 抽籤決定每位玩家的出生位置，自己和電腦用同一套規則 */
+function seating(teams, seed) {
+  if (seed === undefined) { const seats = []; teams.map((_, i) => i).sort((x, y) => teams[x] - teams[y] || x - y).forEach((p, i) => { seats[p] = i; }); return seats; }   // 舊存檔的排法，地形才對得上
+  let r = (seed * 2654435761) >>> 0; const rnd = () => { r = (Math.imul(r ^ r >>> 15, 2246822519) + 0x9E3779B9) >>> 0; return (r >>> 8) / 16777216; }, mix = L => { for (let i = L.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [L[i], L[j]] = [L[j], L[i]]; } return L; };
+  const all = teams.map((_, i) => i), block = t => mix(all.filter(i => teams[i] === t)), mine = block(teams[0]), order = [...mine, ...mix([...new Set(teams)].filter(t => t !== teams[0])).flatMap(block)], P = order.length, X = C.RULES.spacing;
+  const gap = order.map((p, k) => (teams[p] !== teams[order[(k + 1) % P]] ? X.foe : X.ally) * (1 + (rnd() - 0.5) * 2 * X.wobble)), sum = gap.reduce((a, b) => a + b, 0), angles = [], depth = all.map(() => 1 + (rnd() - 0.5) * 2 * X.depth); let a = 0; order.forEach((p, k) => { angles[p] = a / sum; a += gap[k]; });
+  const last = mine.length - 1; return { angles, depth, banks: [-gap[P - 1] / 2 / sum, angles[mine[last]] + gap[last] / 2 / sum] };   // angles：圓周位置 0–1；banks：大河地圖的河道方向
+}
 
 /* ---------- 世界 ---------- */
 class World {
   constructor(opt) {
-    this.players = opt.players; this.seats = opt.seats || null; this.teams = opt.teams || opt.players.map((_, i) => i); this.size = opt.size || C.RULES.maps.small; this.map = C.RULES.mapTypes[opt.map] || C.RULES.mapTypes.lakes; this.sight = opt.sight || 'normal';
+    this.players = opt.players; this.seats = opt.seats || null; this.ringOf = this.seats && this.seats.angles ? this.seats : null; this.teams = opt.teams || opt.players.map((_, i) => i); this.size = opt.size || C.RULES.maps.small; this.map = C.RULES.mapTypes[opt.map] || C.RULES.mapTypes.lakes; this.sight = opt.sight || 'normal';
     this.n = this.size * this.size;
     for (let tries = 0; ; tries++) {
       if (tries > 60) throw new Error('地圖生成失敗，請換一個種子');
@@ -53,7 +59,7 @@ class World {
   generate() {
     const S = this.size, h = (S - 1) / 2, P = this.players.length, n1 = makeNoise(this.seed), n2 = makeNoise(this.seed * 3 + 7), n3 = makeNoise(this.seed * 7 + 13);
     const spin = this.random() * Math.PI * 2, ring = S * 0.33;
-    for (let i = 0; i < P; i++) { const a = spin + (this.seats ? this.seats[i] : i) * Math.PI * 2 / P; this.starts.push({ x: Math.round(h + Math.cos(a) * ring), y: Math.round(h + Math.sin(a) * ring) }); }
+    for (let i = 0; i < P; i++) { const a = spin + (this.ringOf ? this.ringOf.angles[i] * P : this.seats ? this.seats[i] : i) * Math.PI * 2 / P; const R = ring * (this.ringOf ? this.ringOf.depth[i] : 1); this.starts.push({ x: Math.round(h + Math.cos(a) * R), y: Math.round(h + Math.sin(a) * R) }); }
     const M = this.map, wet = M.water ? this.basin(M.water, spin, ring, n1) : null, lake = G.lake + (M.lake || 0), dry = 0.55 + (M.dry || 0), wood = G.forest + (M.forest || 0), stray = M.stray || 0.018;
     const near = (x, y) => Math.min(...this.starts.map(s => Math.hypot(x - s.x, y - s.y)));
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
@@ -79,7 +85,7 @@ class World {
   basin(kind, spin, ring, n) {
     const h = (this.size - 1) / 2, P = this.players.length;
     if (kind === 'river') {   // 兩段河道從中央流向邊界，剛好隔開第 0 隊與其他人
-      const mates = Math.max(1, Math.min(P - 1, this.teams.filter(t => t === this.teams[0]).length)), rays = [-0.5, mates - 0.5].map(i => spin + i * Math.PI * 2 / P), first = 5 + this.random() * 3, gap = ring * 0.72;
+      const mates = Math.max(1, Math.min(P - 1, this.teams.filter(t => t === this.teams[0]).length)), rays = this.ringOf ? this.ringOf.banks.map(q => spin + q * Math.PI * 2) : [-0.5, mates - 0.5].map(i => spin + i * Math.PI * 2 / P), first = 5 + this.random() * 3, gap = ring * 0.72;
       return (x, y) => { let d = 99, t = 0; for (const a of rays) { const X = x - h, Y = y - h, c = Math.cos(a), s = Math.sin(a), u = Math.max(0, X * c + Y * s), bend = Math.sin(u * 0.16 + a) * Math.min(1.8, u * 0.12), q = u > 0 ? Math.abs(-X * s + Y * c - bend) : Math.hypot(X, Y); if (q < d) { d = q; t = u; } } d += (n(x, y, 3) - 0.5) * 1.3; const ford = Math.abs(((t - first) % gap + gap) % gap - 2.4) < 2.4 && t > first - 1; return d < 2.7 ? (ford ? 1 : 0) : d < 3.9 ? 1 : -1; };
     }
     const r = kind === 'bay' ? Math.max(8, ring - 13) : Math.max(3, ring * 0.16);

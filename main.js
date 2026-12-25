@@ -14,7 +14,7 @@ class Game {
     this.opt = opt; this.over = false; this.paused = false; this.speed = 1; this.acc = 0; this.alpha = 1;
     const list = [{ people: opt.people, team: 0 }, ...opt.rivals], teams = this.teams = list.map(p => p.team), players = list.map((p, i) => ({ people: p.people, allies: list.filter((q, j) => j !== i && q.team === p.team).map(q => q.people) }));
     root.PALETTE.assign(teams);
-    this.world = new root.WORLD.World({ players, seats: root.WORLD.seating(teams), teams, map: opt.map, sight: opt.sight, seed: opt.seed, size: C.RULES.maps[opt.size] });
+    this.world = new root.WORLD.World({ players, seats: root.WORLD.seating(teams, opt.layout ? opt.seed : undefined), teams, map: opt.map, sight: opt.sight, seed: opt.seed, size: C.RULES.maps[opt.size] });
     this.eco = new root.ECONOMY.Economy(this.world, { pace: opt.pace });
     const mul = C.RULES.startLevels[opt.start].mul; for (const p of this.eco.players) for (const r in p.res) p.res[r] = Math.round(p.res[r] * mul);
     this.war = new root.COMBAT.Combat(this.world, this.eco, { teams });
@@ -88,7 +88,7 @@ function fresh(id) { const old = document.getElementById(id), n = old.cloneNode(
 function start(opt, data) {
   if (game) game.dispose(); if (hud) hud.dispose();
   game = new Game(opt, fresh('cv'), fresh('mini')); if (data) root.SAVE.restore(game, data); savedAt = 0; hud = new root.UI.Hud(game, { onQuit: lobby, onSurrender: () => game.surrender() });
-  game.onEnd = g => { root.SAVE.clear(); root.UI.report(g, { again: () => start(Object.assign({}, g.opt, { seed: Date.now() % 1e6 })), lobby }); }; game.onRivalOut = d => hud.rivalOut(d); root.GAME = game;
+  game.onEnd = g => { root.SAVE.clear(); root.UI.report(g, { again: () => start(Object.assign({}, g.opt, { seed: Date.now() % 1e6, layout: 2 })), lobby }); }; game.onRivalOut = d => hud.rivalOut(d); root.GAME = game;
 }
 function resume() { const d = root.SAVE.read(); if (d) start(d.opt, d); }
 function lobby() { if (game) { root.SAVE.write(game); game.dispose(); game = null; } if (hud) { hud.dispose(); hud = null; } root.UI.lobby(start, resume); }

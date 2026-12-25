@@ -264,10 +264,15 @@ class Opponent {
     if (this.time < this.restUntil) return false; const siege = this.army.filter(u => C.UNITS[u.type].cls === 'siege').length; const waited = this.time - Math.max(this.restUntil, P.first * this.pace); if (size < this.pushSize() && !(waited > P.rest * 2 * this.pace && size >= Math.max(P.size, this.pushSize() * 0.55))) return false; // 等太久就用手上的兵力出擊
     if (siege >= Math.min(P.siege, this.siegeWanted())) return true; return size >= this.pushSize() * 1.5 || !this.has('workshop');       // 等攻城器械，但不會無限等
   }
-  startPush() { this.wave++; this.push = { phase: 'stage', ids: new Set(this.army.map(u => u.id)), started: this.time, power: this.strength(this.army), at: null }; const t = this.pushTarget(); this.push.goal = t; this.push.camp = this.campPoint(t); this.marchAll(this.push.camp); return true; }
+  startPush() { this.wave++; this.push = { phase: 'stage', ids: new Set(this.army.map(u => u.id)), started: this.time, power: this.strength(this.army), at: null }; this.me.raid = this.push.prey = this.pickPrey(); const t = this.pushTarget(); this.push.goal = t; this.push.camp = this.campPoint(t); this.marchAll(this.push.camp); return true; }
+  /* 選要打哪一國：近的優先，但已經有人在打的就先放過，避免全部圍攻同一國 */
+  pickPrey() {
+    const near = new Map(); for (const b of this.foes) { const d = this.targetScore(b, this.home); if (!near.has(b.owner) || d < near.get(b.owner)) near.set(b.owner, d); } let best = null, bs = 1e9;
+    for (const [o, d] of [...near].sort((a, b) => a[0] - b[0])) { let busy = 0; this.eco.players.forEach((p, i) => { if (i !== this.o && p.raid === o && !this.war.dead[i]) busy++; }); const s = d + busy * 18 + this.random() * 14; if (s < bs) { bs = s; best = o; } } return best;
+  }
   /* 沒找到敵人基地時，派大軍去還沒探索的地方 */
   pushTarget() {
-    const from = this.pushCenter() || this.home; const L = this.foes.slice().sort((a, b) => this.targetScore(a, from) - this.targetScore(b, from)); if (L.length) { const b = L[0], c = this.w.center(b); return { id: b.id, x: c.x, y: c.y, size: b.size }; }
+    const from = this.pushCenter() || this.home; const mark = this.push && this.push.prey, only = this.foes.filter(b => b.owner === mark); const L = (only.length ? only : this.foes.slice()).sort((a, b) => this.targetScore(a, from) - this.targetScore(b, from)); if (L.length) { const b = L[0], c = this.w.center(b); return { id: b.id, x: c.x, y: c.y, size: b.size }; }
     const w = this.w, f = this.eco.hallFlow(this.o), fog = w.fogs[this.o]; let best = null, bs = -1; for (let i = 0; i < 260; i++) { const c = Math.floor(this.random() * w.n); if ((f && f[c] === FAR) || fog.state[c] !== W.FOG.UNSEEN) continue; const p = { x: c % w.size + 0.5, y: Math.floor(c / w.size) + 0.5 }, d = hyp(p, this.home); if (d > bs) { bs = d; best = p; } }
     return best || { x: w.size - this.home.x, y: w.size - this.home.y };
   }
@@ -288,7 +293,7 @@ class Opponent {
     /* 援軍：湊滿一小隊再上前線 */
     const back = this.army.filter(u => !P.ids.has(u.id)); if (this.armyPop(back) >= Math.max(5, this.pushSize() * 0.3) && power > P.power * 0.4) { back.forEach(u => P.ids.add(u.id)); P.power += this.strength(back) * 0.6; this.war.attackMove(this.o, back.map(u => u.id), g.x, g.y); } return true;
   }
-  endPush() { const U = this.pushUnits(); this.push = null; this.restUntil = this.time + this.L.push.rest * this.pace * (this.late ? A.late.rest : 1); const r = this.front(7); if (U.length) this.war.move(this.o, U.map(u => u.id), r.x, r.y); }
+  endPush() { const U = this.pushUnits(); this.push = null; this.me.raid = null; this.restUntil = this.time + this.L.push.rest * this.pace * (this.late ? A.late.rest : 1); const r = this.front(7); if (U.length) this.war.move(this.o, U.map(u => u.id), r.x, r.y); }
   gatherAtRally() { if (this.threats.length) return false; const r = this.front(7), U = this.army.filter(u => !u.task && hyp(u, r) > 7 && !(this.push && this.push.ids.has(u.id))); if (U.length) this.war.attackMove(this.o, U.map(u => u.id), r.x, r.y); return true; }
 }
 
