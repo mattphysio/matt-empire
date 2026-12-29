@@ -27,7 +27,7 @@ h1,h2,h3,.serif{font-family:"Noto Serif TC","Songti TC","PMingLiU",serif}
 #detail header{display:grid;grid-template-columns:76px minmax(0,1fr);gap:14px;align-items:center}#detail header canvas{width:76px;height:76px}#detail h3{margin:0;font-size:26px;line-height:1.1}#detail header p{margin:4px 0 0}
 #detail dl{display:grid;grid-template-columns:5em minmax(0,1fr);gap:7px 10px;margin:14px 0 0}#detail dt{color:var(--red);font-weight:700}#detail dd{margin:0}#detail small{color:var(--soft);font-size:14px}
 .row{margin-bottom:13px}.row>span{display:block;font-weight:700;margin-bottom:5px}
-.seg{display:flex;gap:5px}.seg button{flex:1;min-height:44px;border-radius:6px;background:var(--card);border:2px solid var(--line);font-weight:600}.seg [aria-pressed=true]{background:var(--jade);border-color:var(--jade);color:#fff}
+.seg{display:flex;gap:5px}.seg button{flex:1;min-height:44px;border-radius:6px;background:var(--card);border:2px solid var(--line);font-weight:600}.seg button:disabled{opacity:.35}.seg [aria-pressed=true]{background:var(--jade);border-color:var(--jade);color:#fff}
 .slot{display:grid;grid-template-columns:12px minmax(0,1.15fr) minmax(0,1.3fr) minmax(0,.85fr);gap:6px;align-items:center;margin-bottom:5px}.slot i{height:34px;border-radius:3px;border:1px solid #0003}.slot select{width:100%;min-height:44px;border-radius:6px;background:var(--card);border:2px solid var(--line);padding:0 6px;font-size:16px;font-weight:600}.hint{margin:5px 0 0;color:var(--soft);font-size:14px}#t-score{font-weight:700;color:#ffb39c}#t-score.lead{color:#a9d59a}
 #s-note{color:var(--soft);margin:0 0 14px}
 .go{display:block;width:100%;min-height:54px;border-radius:6px;background:var(--red);color:#fff;font-weight:700;font-size:19px}.go.b{background:var(--ink2);margin-top:8px;font-size:16px;min-height:46px}.go:disabled{opacity:.7}
@@ -42,7 +42,7 @@ h1,h2,h3,.serif{font-family:"Noto Serif TC","Songti TC","PMingLiU",serif}
 <g fill="none" stroke="#3a302c" stroke-linecap="round" opacity=".55"><path stroke-width="13" d="M668 66q-14-24 8-40t-4-40"/><path stroke-width="8" d="M880 84q-9-16 6-28t-2-32"/><path stroke-width="5" d="M1069 98q-6-12 4-20t0-24"/></g></svg>
 <h1>麥特帝國</h1><p>點起烽火，守住你的據點。</p></div>
 <div id="set"><div><h2>選擇民族</h2><div id="peoples"></div><div id="detail"><header><canvas id="d-crest" width="152" height="152"></canvas><div><h3 id="d-name"></h3><p id="d-region"></p></div></header><p id="d-history"></p><dl id="d-list"></dl></div></div>
-<div><h2>對局設定</h2><div class="row"><span>幾國同場（含你）</span><div class="seg" id="s-count"></div></div><div class="row"><span>分組</span><div class="seg wrap" id="s-preset"></div><p class="hint">先選常用分組，或在下面逐國指定。同一隊就是盟友。</p><div id="s-slots"></div><p class="hint" id="s-lv"></p></div><div class="row"><span>節奏</span><div class="seg" id="s-pace"></div></div><div class="row"><span>限時</span><div class="seg" id="s-limit"></div><p class="hint" id="s-pnote"></p></div><div class="row"><span>地圖種類</span><div class="seg wrap" id="s-map"></div><p class="hint" id="s-mnote"></p><div id="s-pv"><canvas id="s-prev" width="256" height="256" role="img" aria-label="地圖預覽"></canvas><div><p class="hint" id="s-pcap"></p><button id="s-new">換一張</button></div></div></div><div class="row"><span>地圖視野</span><div class="seg" id="s-sight"></div><p class="hint" id="s-vnote"></p></div><div class="row"><span>地圖大小</span><div class="seg" id="s-size"></div></div><div class="row"><span>起始資源</span><div class="seg" id="s-start"></div></div><p id="s-note"></p><button class="go b" id="resume" hidden style="margin:0 0 8px"></button><button class="go" id="start">開始對局</button></div></div></section>
+<div><h2>對局設定</h2><div class="row"><span>幾國同場（含你）</span><div class="seg" id="s-count"></div></div><div class="row"><span>分組</span><div class="seg wrap" id="s-preset"></div><p class="hint">先選常用分組，或在下面逐國指定。同一隊就是盟友。</p><div id="s-slots"></div><p class="hint" id="s-lv"></p></div><div class="row"><span>節奏</span><div class="seg" id="s-pace"></div></div><div class="row"><span>限時</span><div class="seg" id="s-limit"></div><p class="hint" id="s-pnote"></p></div><div class="row"><span>和平條約</span><div class="seg wrap" id="s-treaty"></div><p class="hint" id="s-tnote"></p></div><div class="row"><span>開局圍牆</span><div class="seg" id="s-fort"></div><p class="hint" id="s-fnote"></p></div><div class="row"><span>起始時期</span><div class="seg wrap" id="s-stage"></div><p class="hint" id="s-onote"></p></div><div class="row"><span>最高時期</span><div class="seg wrap" id="s-cap"></div><p class="hint" id="s-cnote"></p></div><div class="row"><span>地圖種類</span><div class="seg wrap" id="s-map"></div><p class="hint" id="s-mnote"></p><div id="s-pv"><canvas id="s-prev" width="256" height="256" role="img" aria-label="地圖預覽"></canvas><div><p class="hint" id="s-pcap"></p><button id="s-new">換一張</button></div></div></div><div class="row"><span>地圖視野</span><div class="seg" id="s-sight"></div><p class="hint" id="s-vnote"></p></div><div class="row"><span>地圖大小</span><div class="seg" id="s-size"></div></div><div class="row"><span>起始資源</span><div class="seg" id="s-start"></div></div><p id="s-note"></p><button class="go b" id="resume" hidden style="margin:0 0 8px"></button><button class="go" id="start">開始對局</button></div></div></section>
 
 <style>
 #game{position:fixed;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;user-select:none;-webkit-user-select:none}
@@ -76,7 +76,7 @@ h1,h2,h3,.serif{font-family:"Noto Serif TC","Songti TC","PMingLiU",serif}
 <div id="dock"><div id="who"><canvas id="p-face" width="160" height="160"></canvas><p id="p-name"></p><div><div id="p-hp"><div><span id="p-bar"></span></div><span id="p-num"></span></div><div id="p-stats"></div></div><p id="p-desc"></p><div id="chips"></div></div><div id="acts"></div><div id="map"><canvas id="mini" aria-label="小地圖"></canvas></div></div>
 </section>
 <div id="tip" hidden></div>
-<div class="sheet" id="menu" hidden><div><h2>暫停</h2><p id="m-info"></p><div id="m-who"></div><ul><li><b>左鍵</b>點選，<b>右鍵</b>移動、攻擊、採集、施工</li><li><b>M</b> 急行（撤退）　<b>S</b> 停止　<b>H</b> 堅守　<b>P</b> 巡邏　<b>G</b> 駐紮</li><li><b>Q W E R T…</b> 對應面板上的按鈕，<b>B</b> 敲警鐘</li><li><b>Ctrl 或 Shift＋數字</b>編隊，按數字選回，連按兩下跳過去</li><li><b>左鍵拖曳</b>移動畫面，<b>按住一下再拖</b>或 <b>Shift＋拖曳</b>是框選（上方可以對調）</li><li>右鍵、中鍵拖曳、<b>方向鍵</b>、滑鼠靠邊也能移動；觸控板兩指滑動移動、開合縮放</li><li><b>句號鍵</b>找閒置農民，<b>Home</b> 回議事堂，<b>空白鍵</b>暫停（可以下指令），<b>F10</b> 開選單</li><li>手機：單指拖曳移動，雙指縮放；<b>按住約半秒再拖</b>可框選；點人選取後，點目標下指令</li><li>訓練：點兵種排 1 位，點右上角 <b>+5</b> 排 5 位（電腦按 Shift）；佇列裡點名字優先訓練，點 ✕ 取消一位</li><li>軍隊：點地面會排隊形<b>邊走邊打</b>；<b>連點兩下</b>是急行撤退，不還擊</li><li>編隊：選好部隊，點左邊的 <b>1 隊</b>存起來；之後點一下叫出，連點兩下跳過去，按住可重存</li><li>集合點：選議事堂或兵營，按<b>集合點</b>再點地圖（電腦可直接按右鍵）</li></ul><button class="go" data-m="resume">回到遊戲</button><button class="go b" id="m-give" data-m="give">投降</button><button class="go b" data-m="quit">回大廳（保留進度）</button></div></div>
+<div class="sheet" id="menu" hidden><div><h2>暫停</h2><p id="m-info"></p><div id="m-who"></div><ul><li><b>左鍵</b>點選，<b>右鍵</b>移動、攻擊、採集、施工</li><li><b>M</b> 急行（撤退）　<b>S</b> 停止　<b>H</b> 堅守　<b>P</b> 巡邏　<b>G</b> 駐紮</li><li><b>Q W E R T…</b> 對應面板上的按鈕，<b>B</b> 敲警鐘</li><li><b>Ctrl 或 Shift＋數字</b>編隊，按數字選回，連按兩下跳過去</li><li><b>左鍵拖曳</b>移動畫面，<b>按住一下再拖</b>或 <b>Shift＋拖曳</b>是框選（上方可以對調）</li><li>右鍵、中鍵拖曳、<b>方向鍵</b>、滑鼠靠邊也能移動；觸控板兩指滑動移動、開合縮放</li><li><b>句號鍵</b>找閒置農民，<b>Home</b> 回議事堂，<b>空白鍵</b>暫停（可以下指令），<b>F10</b> 開選單</li><li>手機：單指拖曳移動，雙指縮放；<b>按住約半秒再拖</b>可框選；點人選取後，點目標下指令</li><li>訓練：點兵種排 1 位，點右上角 <b>+5</b> 排 5 位（電腦按 Shift）；佇列裡點名字優先訓練，點 ✕ 取消一位</li><li>軍隊：點地面會排隊形<b>邊走邊打</b>；<b>連點兩下</b>是急行撤退，不還擊</li><li>編隊：選好部隊，點左邊的 <b>1 隊</b>存起來；之後點一下叫出，連點兩下跳過去，按住可重存</li><li>集合點：選議事堂或兵營，按<b>集合點</b>再點地圖（電腦可直接按右鍵）</li><li><b>城牆</b>：先點起點、再點終點，會連成一線；<b>城門</b>可以直接蓋在自己的牆上，只有你和盟友能過</li><li>打不進去時，軍隊會自己拆擋路的那段牆；衝撞車、拋石機和野戰砲最快</li></ul><button class="go" data-m="resume">回到遊戲</button><button class="go b" id="m-give" data-m="give">投降</button><button class="go b" data-m="quit">回大廳（保留進度）</button></div></div>
 <style>
 #report>div{max-width:760px}#report h3{margin:18px 0 6px;font-size:18px}#report .s{overflow-x:auto}#report table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}#report th,#report td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}#report th:first-child,#report td:first-child{text-align:left}#report td i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:7px;border:1px solid #0004}#report .best{font-weight:700;color:var(--red)}
 .tl{display:grid;grid-template-columns:8.5em minmax(0,1fr);gap:8px;align-items:center;margin-bottom:6px}.tl div{position:relative;height:28px;background:#d9cba6;border-radius:4px;overflow:hidden}.tl i{position:absolute;top:0;bottom:0;font-style:normal;font-size:13px;line-height:28px;padding-left:7px;color:#fff;white-space:nowrap;overflow:hidden;border-right:2px solid var(--paper)}#r-army svg{width:100%;display:block}#r-army text{font:13px system-ui;fill:#655a43}
@@ -84,15 +84,15 @@ h1,h2,h3,.serif{font-family:"Noto Serif TC","Songti TC","PMingLiU",serif}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 <div class="sheet" id="report" hidden><div><h2 id="r-title"></h2><p id="r-why"></p><h3>戰鬥</h3><div class="s" id="r-war"></div><h3>採集總量</h3><div class="s" id="r-eco"></div><h3>時期演進</h3><div id="r-time"></div><h3>兵力變化（以造價計）</h3><div id="r-army"></div><div class="two"><button class="go" id="r-again">再來一局</button><button class="go b" id="r-lobby">回大廳</button></div></div></div>
-<script src="config.js?v=6ddc292b"></script>
-<script src="art-units.js?v=1573cc5c"></script>
-<script src="art-world.js?v=600d201c"></script>
-<script src="world.js?v=2de8089e"></script>
-<script src="economy.js?v=d9d41569"></script>
-<script src="tech.js?v=9cde0ff0"></script>
-<script src="combat.js?v=858d7699"></script>
-<script src="ai.js?v=166c2745"></script>
-<script src="save.js?v=7e635718"></script>
-<script src="ui.js?v=6e493b5e"></script>
-<script src="main.js?v=9fc5441a"></script>
+<script src="config.js?v=1d760e5e"></script>
+<script src="art-units.js?v=fe92e46d"></script>
+<script src="art-world.js?v=23fe1bdf"></script>
+<script src="world.js?v=bcc2fa88"></script>
+<script src="economy.js?v=f91a265e"></script>
+<script src="tech.js?v=ab06538a"></script>
+<script src="combat.js?v=7e231f19"></script>
+<script src="ai.js?v=c307a98d"></script>
+<script src="save.js?v=5b0885e3"></script>
+<script src="ui.js?v=fe9dce15"></script>
+<script src="main.js?v=a1487f4f"></script>
 </body></html>

@@ -49,13 +49,27 @@ class World {
     this.solid = new Uint8Array(this.n);
     this.kindAt = new Uint8Array(this.n);           // 固定資源的種類編號，0＝沒有
     this.animals = new Map();                       // 只有動物，省得每次掃過所有樹木
+    this.gates = new Map(); this.shut = new Map(); this.barrier = null;   // 城門格子→主人；各隊的通行圖；和平條約的光牆
     this.nodes = new Map(); this.units = new Map(); this.buildings = new Map(); this.starts = [];
   }
   random() { let t = this.rng = (this.rng + 0x6D2B79F5) | 0; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }
   inside(x, y) { return x >= 0 && y >= 0 && x < this.size && y < this.size; }
   cell(x, y) { return Math.floor(y) * this.size + Math.floor(x); }
-  refresh(c) { const b = this.buildAt[c] && this.buildings.get(this.buildAt[c]); this.solid[c] = this.terrain[c] === 0 || this.nodeAt[c] || (b && !C.BUILDINGS[b.type].walkable) ? 1 : 0; }
-  touch() { this.version++; this.fields.clear(); }
+  refresh(c) { const b = this.buildAt[c] && this.buildings.get(this.buildAt[c]), gate = b && b.type === 'gate'; if (gate) this.gates.set(c, b.owner); else this.gates.delete(c); this.solid[c] = this.terrain[c] === 0 || this.nodeAt[c] || (this.barrier && this.barrier[c]) || (b && !gate && !C.BUILDINGS[b.type].walkable) ? 1 : 0; }
+  touch() { this.version++; this.fields.clear(); this.shut.clear(); }
+  /* 城門只有自己人能過：對敵隊來說，那幾格是實心的 */
+  solidOf(o) {
+    if (o === undefined || !this.gates.size) return this.solid; const t = this.teams[o]; let a = this.shut.get(t);
+    if (!a) { a = this.solid; for (const [c, g] of this.gates) if (this.teams[g] !== t) { if (a === this.solid) a = this.solid.slice(); a[c] = 1; } this.shut.set(t, a); } return a;
+  }
+  /* 國界：每一格屬於最近的出生點；兩隊交界處立起光牆 */
+  raiseBarrier() {
+    const S = this.size, own = new Int16Array(this.n), B = this.barrier = new Uint8Array(this.n);
+    for (let c = 0; c < this.n; c++) { const x = c % S + 0.5, y = (c / S | 0) + 0.5; let best = 0, bd = 1e9; this.starts.forEach((s, i) => { const d = Math.hypot(s.x - x, s.y - y); if (d < bd) { bd = d; best = i; } }); own[c] = this.teams[best]; }
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const c = y * S + x, o = own[c]; if ((x < S - 1 && own[c + 1] !== o) || (y < S - 1 && (own[c + S] !== o || (x < S - 1 && own[c + S + 1] !== o) || (x > 0 && own[c + S - 1] !== o)))) B[c] = 1; }
+    this.owns = own; for (let c = 0; c < this.n; c++) if (B[c]) this.refresh(c); this.touch();
+  }
+  dropBarrier() { const B = this.barrier; if (!B) return; this.barrier = null; for (let c = 0; c < this.n; c++) if (B[c]) this.refresh(c); this.touch(); }
 
   /* ----- 生成 ----- */
   generate() {
@@ -141,9 +155,9 @@ class World {
 
   /* ----- 尋路：以目標為起點的距離場，同目標的單位共用 ----- */
   /* limit：只算到這個距離為止（10＝一格），近距離追擊和採集用，省下整張地圖的運算 */
-  flow(key, seeds, limit) {
-    const hit = this.fields.get(key); if (hit) return hit;
-    const f = new Uint16Array(this.n).fill(FAR), S = this.size, solid = this.solid, Q = this.buckets || (this.buckets = Array.from({ length: 15 }, () => [])), top = limit || FAR - 20; let left = seeds.length;
+  flow(key, seeds, limit, o, through) {
+    const wall = through || this.solidOf(o); if (wall !== this.solid) key += '|' + this.teams[o]; const hit = this.fields.get(key); if (hit) return hit;
+    const f = new Uint16Array(this.n).fill(FAR), S = this.size, solid = wall, Q = this.buckets || (this.buckets = Array.from({ length: 15 }, () => [])), top = limit || FAR - 20; let left = seeds.length;
     for (let i = 0; i < 15; i++) Q[i].length = 0; for (const s of seeds) { f[s] = 0; Q[0].push(s); }
     for (let d = 0; left > 0; d++) {
       const q = Q[d % 15];
@@ -160,23 +174,32 @@ class World {
     if (this.fields.size > 260) this.fields.delete(this.fields.keys().next().value);
     this.fields.set(key, f); return f;
   }
-  flowCell(c) { return this.flow('c' + c, [c]); }
-  flowNear(c, limit = 130) { return this.fields.get('c' + c) || this.flow('n' + limit + ':' + c, [c], limit); }
-  flowBuilding(b) { return this.flow('b' + b.id, this.cellsOf(b)); }
+  flowCell(c, o) { return this.flow('c' + c, [c], 0, o); }
+  flowNear(c, limit = 130, o) { return (!this.gates.size && this.fields.get('c' + c)) || this.flow('n' + limit + ':' + c, [c], limit, o); }
+  flowBuilding(b, o) { return this.flow('b' + b.id, this.cellsOf(b), 0, o); }
+  /* 被城牆擋死時用的路線：把敵方城牆當成可以打穿的路 */
+  flowBreach(c, o) { const t = this.teams[o]; let a = this.shut.get('x' + t); if (!a) { a = this.solidOf(o).slice(); for (const b of this.buildings.values()) if (C.BUILDINGS[b.type].cls === 'wall' && this.teams[b.owner] !== t) for (const q of this.cellsOf(b)) a[q] = 0; this.shut.set('x' + t, a); } return this.flow('x' + c, [c], 0, o, a); }
+  /* 單位往 f 走的下一步如果是敵方城牆，回傳那段牆 */
+  blocker(u, f) {
+    const S = this.size, x = Math.floor(u.x), y = Math.floor(u.y), a = this.shut.get('x' + this.teams[u.owner]), S0 = this.solidOf(u.owner); let best = -1, bv = f[y * S + x];
+    for (let k = 0; k < 8; k++) { const i = x + DX[k], j = y + DY[k]; if (!this.inside(i, j)) continue; const n = j * S + i; if (f[n] >= bv) continue; if (k > 3 && a && (a[y * S + i] || a[j * S + x] || S0[y * S + i] || S0[j * S + x])) continue; bv = f[n]; best = n; }
+    const b = best >= 0 && S0[best] && this.buildings.get(this.buildAt[best]); return b && this.teams[b.owner] !== this.teams[u.owner] ? b : null;
+  }
   /* 走向格子 c：夠近就只算附近；遠的話整隊共用帶頭格子 lead 的路線 */
   route(u, c, lead) {
     const S = this.size, x = Math.floor(u.x), y = Math.floor(u.y), here = y * S + x, dx = Math.abs(x - c % S), dy = Math.abs(y - (c / S | 0));
-    if (dx < 9 && dy < 9) { const f = this.flowNear(c); if (f[here] < FAR || (this.solid[here] && [here - 1, here + 1, here - S, here + S].some(n => f[n] < FAR))) return f; }
-    if (lead !== undefined && lead !== c) { const f = this.flowCell(lead); if (f[here] > 60 && f[here] < FAR) return f; }
-    return this.flowCell(c);
+    if (dx < 9 && dy < 9) { const f = this.flowNear(c, 130, u.owner); if (f[here] < FAR || (this.solidOf(u.owner)[here] && [here - 1, here + 1, here - S, here + S].some(n => f[n] < FAR))) { if (lead !== undefined && u.task) u.task.solo = true; return f; } }
+    /* 一旦改走自己的路線就不再切回帶頭路線，否則會在兩條路線的交界來回抖動 */
+    const k = u.task || {}; if (lead !== undefined && lead !== c && !k.solo) { const f = this.flowCell(lead, u.owner); if (f[here] > 60 && f[here] < FAR) return f; k.solo = true; }
+    return this.flowCell(c, u.owner);
   }
   /* 往目標走一步；回傳 false 代表走不到 */
   walk(u, f, gx, gy, step) {
-    const S = this.size, x = Math.floor(u.x), y = Math.floor(u.y), c = y * S + x; let tx = gx, ty = gy;
-    if (f[c] === FAR && !this.solid[c]) return false;
-    if (f[c] !== 0 || this.solid[c]) {
-      let best = -1, bv = this.solid[c] ? FAR : f[c];
-      for (let k = 0; k < 8; k++) { const a = x + DX[k], b = y + DY[k]; if (!this.inside(a, b)) continue; const n = b * S + a; if (f[n] >= bv || (this.solid[n] && f[n])) continue; if (k > 3 && !this.solid[n] && (this.solid[y * S + a] || this.solid[b * S + x])) continue; bv = f[n]; best = n; }
+    const solid = this.solidOf(u.owner), S = this.size, x = Math.floor(u.x), y = Math.floor(u.y), c = y * S + x; let tx = gx, ty = gy;
+    if (f[c] === FAR && !solid[c]) return false;
+    if (f[c] !== 0 || solid[c]) {
+      let best = -1, bv = solid[c] ? FAR : f[c];
+      for (let k = 0; k < 8; k++) { const a = x + DX[k], b = y + DY[k]; if (!this.inside(a, b)) continue; const n = b * S + a; if (f[n] >= bv || (solid[n] && f[n])) continue; if (k > 3 && !solid[n] && (solid[y * S + a] || solid[b * S + x])) continue; bv = f[n]; best = n; }
       if (best < 0) return false;
       tx = best % S + 0.5; ty = ((best / S) | 0) + 0.5;
       if (u.stuck > 12) { tx = x + 0.5; ty = y + 0.5; if (Math.hypot(u.x - tx, u.y - ty) < 0.1) u.stuck = 0; }
@@ -184,7 +207,7 @@ class World {
     const dx = tx - u.x, dy = ty - u.y, d = Math.hypot(dx, dy); if (d < 0.02) return true;
     const k = Math.min(step, d) / d, nx = u.x + dx * k, ny = u.y + dy * k, ox = u.x, oy = u.y;
     if (Math.abs(dx) > 0.05) u.face = dx > 0 ? 1 : -1;
-    if (!this.solid[this.cell(nx, ny)] || this.solid[c]) { u.x = nx; u.y = ny; } else if (!this.solid[this.cell(nx, u.y)]) u.x = nx; else if (!this.solid[this.cell(u.x, ny)]) u.y = ny;
+    if (!solid[this.cell(nx, ny)] || solid[c]) { u.x = nx; u.y = ny; } else if (!solid[this.cell(nx, u.y)]) u.x = nx; else if (!solid[this.cell(u.x, ny)]) u.y = ny;
     if (Math.abs(u.x - ox) + Math.abs(u.y - oy) < step * 0.2) u.stuck++;
     u.moving = 3; return true;
   }
@@ -221,10 +244,10 @@ class Fog {
     const look = (x, y, r) => { const r2 = r * r, y1 = Math.min(S - 1, Math.floor(y + r)), x1 = Math.min(S - 1, Math.floor(x + r)); for (let j = Math.max(0, Math.floor(y - r)); j <= y1; j++) for (let i = Math.max(0, Math.floor(x - r)); i <= x1; i++) if ((i + 0.5 - x) ** 2 + (j + 0.5 - y) ** 2 <= r2) st[j * S + i] = FOG.VISIBLE; };
     const us = o => w.teams[o] === w.teams[this.player];   // 盟友共享視野
     for (const u of w.units.values()) if (us(u.owner)) look(u.x, u.y, C.UNITS[u.type].sight);
-    for (const b of w.buildings.values()) if (us(b.owner)) { const m = w.center(b); look(m.x, m.y, b.progress < 1 ? b.size / 2 + 1.5 : C.BUILDINGS[b.type].sight + b.size / 2); }
+    for (const b of w.buildings.values()) if (b.type !== 'wall' && us(b.owner)) { const m = w.center(b); look(m.x, m.y, b.progress < 1 ? b.size / 2 + 1.5 : C.BUILDINGS[b.type].sight + b.size / 2); }
     /* 看得到的格子才更新記憶：樹被別人砍掉，沒去看就不會知道 */
     for (let c = 0; c < w.n; c++) if (st[c] === FOG.VISIBLE) this.memory[c] = w.kindAt[c]; this.version = (this.version || 0) + 1;
-    for (const b of w.buildings.values()) if (b.owner !== this.player && w.cellsOf(b).some(c => st[c] === FOG.VISIBLE)) this.ghosts.set(b.id, { id: b.id, type: b.type, owner: b.owner, x: b.x, y: b.y, size: b.size, progress: b.progress, hp: b.hp, maxHp: b.maxHp });
+    for (const b of w.buildings.values()) if (b.owner !== this.player && (b.size === 1 ? st[b.y * S + b.x] === FOG.VISIBLE : w.cellsOf(b).some(c => st[c] === FOG.VISIBLE))) this.ghosts.set(b.id, { id: b.id, era: w.eraOf ? w.eraOf(b.owner) : 0, strong: b.strong, type: b.type, owner: b.owner, x: b.x, y: b.y, size: b.size, progress: b.progress, hp: b.hp, maxHp: b.maxHp });
     for (const g of [...this.ghosts.values()]) if (!w.buildings.has(g.id) && w.cellsOf(g).some(c => st[c] === FOG.VISIBLE)) this.ghosts.delete(g.id);
   }
 }
@@ -249,7 +272,8 @@ class Camera {
     for (const n of ['touchstart', 'touchmove']) cv.addEventListener(n, e => e.preventDefault(), { passive: false });
     const still = () => { clearTimeout(this.press); this.press = 0; };
     cv.addEventListener('pointerdown', e => {
-      const p = pos(e), touch = e.pointerType === 'touch', gliding = !!this.fling && Math.hypot(this.fling.x, this.fling.y) > 200; this.fling = null; still(); cv.setPointerCapture(e.pointerId); this.pts.set(e.pointerId, p);
+      const p = pos(e), touch = e.pointerType === 'touch', gliding = !!this.fling && Math.hypot(this.fling.x, this.fling.y) > 200; this.fling = null; still(); if (e.isPrimary) { this.pts.clear(); this.drag = null; this.box = null; }   // 漏掉的放手訊號不要留著，否則之後無法兩指縮放
+      cv.setPointerCapture(e.pointerId); this.pts.set(e.pointerId, p);
       if (this.pts.size === 2) { const [a, b] = [...this.pts.values()]; this.box = null; this.drag = { pinch: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 }; return; } if (this.pts.size > 2) return;
       const d = this.drag = { x: p.x, y: p.y, cx: this.x, cy: this.y, moved: false, halt: gliding, touch, button: e.button, shift: e.shiftKey, box: e.button === 0 && (e.shiftKey || this.mode === 'box'), vx: 0, vy: 0, lx: p.x, ly: p.y, t: performance.now() };
       /* 長按再拖＝框選，不必切換模式 */
@@ -274,9 +298,12 @@ class Camera {
       else if (!d.halt) { if (d.button === 2) { const now = performance.now(), dbl = now - (this.lastOrder || -1e9) < 350; this.lastOrder = now; on.order(this.wx(p.x), this.wy(p.y), dbl); } else if (d.button === 0) { const now = performance.now(), dbl = now - last < 350 && Math.hypot(p.x - lx, p.y - ly) < 24; last = now; lx = p.x; ly = p.y; on.tap(this.wx(p.x), this.wy(p.y), { shift: d.shift, double: dbl, touch: d.touch }); } }
     };
     cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
-    cv.addEventListener('wheel', e => { e.preventDefault(); const p = pos(e), now = performance.now();
-      /* 觸控板：兩指滑動＝移動、兩指開合＝縮放；滑鼠滾輪＝縮放 */
-      if (!e.ctrlKey && e.deltaMode === 0 && (e.deltaX || Math.abs(e.deltaY) < 40 || !Number.isInteger(e.deltaY) && Math.abs(e.deltaY) < 90)) this.pad = now; if (!e.ctrlKey && now - (this.pad || -1e9) < 350) { this.pad = now; this.fling = null; this.jump(this.x + e.deltaX / this.z, this.y + e.deltaY / this.z); return; } this.zoomAt(p.x, p.y, e.ctrlKey ? Math.exp(-e.deltaY * 0.01) : e.deltaY < 0 ? 1.12 : 0.89); }, { passive: false });
+    /* 上下捲動一律縮放（滑鼠滾輪、觸控板、兩指開合都行）；左右滑動才平移 */
+    cv.addEventListener('wheel', e => { e.preventDefault(); const p = pos(e), u = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 100 : 1, dx = e.deltaX * u, dy = e.deltaY * u; this.fling = null;
+      if (!e.ctrlKey && Math.abs(dx) > Math.abs(dy)) { this.jump(this.x + dx / this.z, this.y); return; }
+      this.zoomAt(p.x, p.y, Math.exp(-Math.max(-0.16, Math.min(0.16, dy * (e.ctrlKey ? 0.01 : Math.abs(dy) < 40 ? 0.004 : 0.0013))))); }, { passive: false });
+    /* iPhone：不讓瀏覽器把兩指手勢拿去縮放整個網頁 */
+    if (!root.camGesture && root.document) { root.camGesture = true; for (const n of ['gesturestart', 'gesturechange']) document.addEventListener(n, e => { const v = document.getElementById('view'); if (v && v.contains(e.target)) e.preventDefault(); }, { passive: false }); }
     root.addEventListener('keydown', e => { if (!/INPUT|SELECT|TEXTAREA/.test(e.target.tagName || '')) this.keys[e.key.toLowerCase()] = true; });
     root.addEventListener('keyup', e => { delete this.keys[e.key.toLowerCase()]; }); root.addEventListener('blur', () => { this.keys = {}; });
   }
@@ -300,6 +327,7 @@ class Minimap {
     const dot = (o, x, y, s) => { if (s > 3) { g.fillStyle = o === this.player ? '#fff' : root.PALETTE.kind[o] === 'foe' ? '#2a0603' : '#eaffea'; g.fillRect(x * 2 - s / 2 - 1, y * 2 - s / 2 - 1, s + 2, s + 2); } g.fillStyle = root.PALETTE.colors[o]; g.fillRect(x * 2 - s / 2, y * 2 - s / 2, s, s); };
     for (const b of [...w.buildings.values()].filter(b => b.owner === this.player).concat([...f.ghosts.values()])) dot(b.owner, b.x + b.size / 2, b.y + b.size / 2, b.size * 2 + 1);
     for (const u of w.units.values()) if (u.owner === this.player || f.at(u.x, u.y) === FOG.VISIBLE) dot(u.owner, u.x, u.y, 3);
+    if (w.barrier) { g.fillStyle = '#9fe0ff'; for (let c = 0; c < w.n; c++) if (w.barrier[c]) g.fillRect(c % w.size * 2, (c / w.size | 0) * 2, 2, 2); }
     const a = this.cam; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.strokeRect(a.wx(0) * 2, a.wy(0) * 2, a.width / a.z * 2, a.height / a.z * 2);
   }
 }
@@ -378,8 +406,11 @@ blit(s, x, y, flip, k = 1, dy = 0) { const g = this.g, a = this.cam, z = a.z * k
     const h = this.heading(u.id, u.x, u.y, aim, u.face), swing = [5, 5, 5, 6, 7, 7], f = u.pose > 0 ? (u.poseF === 2 ? 5 : u.pose > 4 ? 6 : 7) : u.working ? swing[Math.floor(t * 7) % 6] : u.moving ? 1 + Math.floor(t * 8) % 4 : 0;
     const q = Art.get('u_' + u.type + '_' + (C.UNITS[u.type].spawnOnly && f > 4 ? 0 : f) + '_' + h.d, root.PALETTE.colors[u.owner]); return q && { s: q, flip: h.flip };
   }
-  building(type, owner, people) {
-    const nation = people || (this.w.players[owner] || {}).people, A = type === 'field' ? Art.get('b_field_0') : Art.get('b_' + type + '_' + (Art.style[nation] || 0), root.PALETTE.colors[owner]); if (A) { if (!A.shifted) { A.oy -= C.BUILDINGS[type].size / 2; A.shifted = true; } return A; }
+  /* 時期外觀：聚落＝茅草木屋；市鎮起換成民族風格，之後每個時期外圍再升級 */
+  building(type, owner, people, era) {
+    const nation = people || (this.w.players[owner] || {}).people, style = Art.style[nation] || 0, team = root.PALETTE.colors[owner]; if (era === undefined) era = this.w.eraOf && !people ? this.w.eraOf(owner) : 1;
+    if (type === 'wall' || type === 'gate') { const k = era < 2 ? 0 : era < 4 ? 1 : 2, q = Art.get('b_' + type + (type === 'wall' ? 'p' : 'h') + '_w' + k, team); if (q) return Object.assign(q, { mid: true }); }
+    const hut = era === 0 && !(style === 3 && (type === 'hall' || type === 'house')) && Art.data && Art.data.FR['b_' + type + '_5'], A = type === 'field' ? Art.get('b_field_0') : Art.get('b_' + type + '_' + (hut ? 5 : style), team); if (A) { if (!A.shifted) { A.oy -= C.BUILDINGS[type].size / 2; A.shifted = true; } return A; }
     const d = C.BUILDINGS[type], S = d.size, k = d.look;
     return this.sprite('b' + type + owner, S + 1, S + 2.2, g => {
       const team = root.PALETTE.colors[owner], p = (c, ...q) => { g.fillStyle = c; g.beginPath(); for (let i = 0; i < q.length; i += 2) g.lineTo(q[i], q[i + 1]); g.closePath(); g.fill(); }, r = S / 2, wall = '#d9c8a2', dark = '#a8936a';
@@ -434,15 +465,23 @@ blit(s, x, y, flip, k = 1, dy = 0) { const g = this.g, a = this.cam, z = a.z * k
     const x0 = Math.max(0, Math.floor(a.wx(0)) - 1), x1 = Math.min(S - 1, Math.ceil(a.wx(W)) + 1), y0 = Math.max(0, Math.floor(a.wy(0)) - 1), y1 = Math.min(S - 1, Math.ceil(a.wy(H)) + 3);
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const c = y * S + x, m = f.state[c] && f.memory[c], dc = this.decor.get(c); if (dc !== undefined && !m && f.state[c] && !w.solid[c]) { const s = Art.get('d_' + dc); if (s) this.blit(s, x + 0.2 + pick(x, y, 7) * 0.1, y + 0.2 + pick(y, x, 7) * 0.1); } if (m) { const v = (Math.imul(c, 2654435761) >>> 0) % 97; list.push({ y: y + 0.78, d: () => this.blit(this.node(KINDS[m - 1], v), x + 0.5 + (v % 7 - 3) * 0.04, y + 0.70 + (v % 5) * 0.03, false, KINDS[m - 1] === 'forest' ? 0.92 + (v % 9) * 0.03 : 1) }); } }
     for (const n of w.animals.values()) if (f.at(n.x, n.y) === FOG.VISIBLE) list.push({ y: n.y, d: () => { const h = this.heading('n' + n.id, n.x, n.y, null, n.face), mv = n.alive && (Math.abs(h.x - (h.px || 0)) + Math.abs(h.y - (h.py || 0)) > 0.002); if (mv) h.still = 0; else h.still = (h.still || 0) + 1; h.px = n.x; h.py = n.y; const s = Art.get('a_' + n.kind + '_' + (!n.alive ? 5 : h.still < 6 ? 1 + Math.floor(t * 7) % 4 : 0) + '_' + (n.alive ? h.d : 2)); if (s) { this.shadow(n.x, n.y, 0.3); this.blit(s, n.x, n.y, h.flip, 1.15); } else this.blit(this.animal(n), n.x, n.y, n.face < 0); } });
-    const house = (b, old) => list.push({ y: C.BUILDINGS[b.type].walkable ? b.y : b.y + b.size - 0.15, d: () => {
+    /* 城牆：依左右上下有沒有相連，選直段或轉角 */
+    const line = (b, era) => {
+      const k = b.strong && era < 2 ? 1 : era < 2 ? 0 : era < 4 ? 1 : 2, col = root.PALETTE.colors[b.owner], on = (x, y) => { const q = w.inside(x, y) && w.buildings.get(w.buildAt[w.cell(x, y)]); return !!q && q.owner === b.owner && C.BUILDINGS[q.type].cls === 'wall'; };
+      if (b.type === 'gate') { const l = [on(b.x - 1, b.y) || on(b.x + 2, b.y), on(b.x - 1, b.y + 1) || on(b.x + 2, b.y + 1)], u = [on(b.x, b.y - 1) || on(b.x, b.y + 2), on(b.x + 1, b.y - 1) || on(b.x + 1, b.y + 2)], v = !(l[0] || l[1]) && (u[0] || u[1]), off = q => q[0] && !q[1] ? -0.5 : q[1] && !q[0] ? 0.5 : 0, s = Art.get('b_gate' + (v ? 'v' : 'h') + '_w' + k, col); return s && [s, b.x + 1 + (v ? off(u) : 0), b.y + 1 + (v ? 0 : off(l))]; }
+      const h = on(b.x - 1, b.y) || on(b.x + 1, b.y), v = on(b.x, b.y - 1) || on(b.x, b.y + 1), s = Art.get('b_wall' + (h === v ? 'p' : h ? 'h' : 'v') + '_w' + k, col); return s && [s, b.x + 0.5, b.y + 0.5];
+    };
+    const house = (b, old) => (b.x + b.size < x0 - 1 || b.x > x1 + 1 || b.y + b.size < y0 - 1 || b.y > y1 + 4) || list.push({ y: C.BUILDINGS[b.type].walkable ? b.y : b.type === 'gate' ? b.y + 1.05 : b.type === 'wall' ? b.y + 0.6 : b.y + b.size - 0.15, d: () => {
       const X = a.sx(b.x), Y = a.sy(b.y), q = b.size * z, sel = view.selected.has(b.id);
       if (sel) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.strokeRect(X + 1, Y + 1, q - 2, q - 2); }
       const site = b.progress < 1 && b.type !== 'field' && Art.get('x_site' + b.size); if (site) { this.blit(site, b.x + b.size / 2, b.y + b.size / 2); } else  if (b.progress < 1) { g.fillStyle = '#6b513399'; g.fillRect(X + 3, Y + 3, q - 6, q - 6); g.strokeStyle = '#d0ad72'; g.lineWidth = Math.max(1.5, z * 0.06); g.strokeRect(X + 5, Y + 5, q - 10, q - 10); g.beginPath(); g.moveTo(X + 5, Y + 5); g.lineTo(X + q - 5, Y + q - 5); g.moveTo(X + q - 5, Y + 5); g.lineTo(X + 5, Y + q - 5); g.stroke(); g.globalAlpha = 0.25 + b.progress * 0.65; }
-      const s = this.building(b.type, b.owner); if (b.progress < 1) { const v = s.art ? Math.max(0, b.progress * 1.12 - 0.12) : Math.max(0.12, b.progress), h = s.h * z; if (site) g.globalAlpha = 1; g.save(); g.beginPath(); g.rect(X - z, a.sy(b.y + b.size) + (s.oy + s.h) * z - h * v, q + 2.5 * z, h * v + z); g.clip(); this.blit(s, b.x + b.size / 2, b.y + b.size); g.restore(); } else this.blit(s, b.x + b.size / 2, b.y + b.size); g.globalAlpha = 1;
+      const era = old && b.era !== undefined ? b.era : w.eraOf ? w.eraOf(b.owner) : 1, seg = C.BUILDINGS[b.type].cls === 'wall' && line(b, era), yard = era > 0 && b.progress === 1 && b.type !== 'field' && !C.BUILDINGS[b.type].needsNoYard && C.BUILDINGS[b.type].cls !== 'wall' && (p => Art.get('b_yard' + b.size + p + '_y' + era, root.PALETTE.colors[b.owner]));
+      if (seg) { if (b.progress < 1) g.globalAlpha = 0.35 + b.progress * 0.5; this.blit(...seg); g.globalAlpha = 1; } else { if (yard) { const q = yard('b'); if (q) this.blit(q, b.x + b.size / 2, b.y + b.size / 2); }
+      const s = this.building(b.type, b.owner, undefined, era); if (b.progress < 1) { const v = s.art ? Math.max(0, b.progress * 1.12 - 0.12) : Math.max(0.12, b.progress), h = s.h * z; if (site) g.globalAlpha = 1; g.save(); g.beginPath(); g.rect(X - z, a.sy(b.y + b.size) + (s.oy + s.h) * z - h * v, q + 2.5 * z, h * v + z); g.clip(); this.blit(s, b.x + b.size / 2, b.y + b.size); g.restore(); } else this.blit(s, b.x + b.size / 2, b.y + (s.mid ? b.size / 2 : b.size)); g.globalAlpha = 1; if (yard) { const q = yard('f'); if (q) this.blit(q, b.x + b.size / 2, b.y + b.size / 2); } }
       const crop = b.type === 'field' && b.progress === 1 && b.fert !== undefined && Art.get('c_' + Math.max(0, Math.min(3, Math.ceil(b.fert / b.maxFert * 4) - 1))); if (crop) { if (b.fert > 0) this.blit(crop, b.x + b.size / 2, b.y + b.size / 2); }
       else if (b.type === 'field' && b.progress === 1 && b.fert !== undefined) { const v = b.fert / b.maxFert; for (let j = 0; j < 5; j++) for (let i = 0; i < 6; i++) if ((i * 5 + j * 7) % 30 < v * 30) { const fx = a.sx(b.x + 0.25 + i * 0.3), fy = a.sy(b.y + 0.32 + j * 0.35); g.fillStyle = '#7f9a3c'; g.fillRect(fx - z * 0.02, fy - z * 0.16, z * 0.05, z * 0.18); g.fillStyle = '#e2bf57'; g.beginPath(); g.ellipse(fx, fy - z * 0.18, z * 0.055, z * 0.09, 0, 0, 7); g.fill(); } }
       if (old) return; const bx = a.sx(b.x + b.size / 2), by = Y - z * 0.35;
-      if (b.progress < 1) this.bar(bx, by, q * 0.75, b.progress, '#f0c04a'); else if (b.sow > 0) this.bar(bx, by, q * 0.75, b.sow, '#8fc25a'); else if (sel || b.hp < b.maxHp) this.bar(bx, by, q * 0.75, b.type === 'field' ? b.fert / b.maxFert : b.hp / b.maxHp, b.type === 'field' ? '#e2bf57' : root.PALETTE.mark(b.owner)); if (b.queue && b.queue.length) this.bar(bx, by - 8, q * 0.75, b.queue[0].p, '#8ec3ff'); if (b.research && b.research.length) this.bar(bx, by - 16, q * 0.75, b.research[0].p, '#d9a8ff');
+      if (b.progress < 1) this.bar(bx, by, q * 0.75, b.progress, '#f0c04a'); else if (b.sow > 0) this.bar(bx, by, q * 0.75, b.sow, '#8fc25a'); else if (sel || b.hp < b.maxHp * (seg ? 0.98 : 1)) this.bar(bx, by, q * 0.75, b.type === 'field' ? b.fert / b.maxFert : b.hp / b.maxHp, b.type === 'field' ? '#e2bf57' : root.PALETTE.mark(b.owner)); if (b.queue && b.queue.length) this.bar(bx, by - 8, q * 0.75, b.queue[0].p, '#8ec3ff'); if (b.research && b.research.length) this.bar(bx, by - 16, q * 0.75, b.research[0].p, '#d9a8ff');
     } });
     for (const b of w.buildings.values()) if (b.owner === this.player) house(b, false);
     for (const b of f.ghosts.values()) { const live = w.buildings.get(b.id), vis = live && w.cellsOf(b).some(c => f.state[c] === FOG.VISIBLE); house(vis ? live : b, !vis); }
@@ -455,7 +494,10 @@ blit(s, x, y, flip, k = 1, dy = 0) { const g = this.g, a = this.cam, z = a.z * k
     list.sort((p, q) => p.y - q.y); for (const o of list) o.d(); if (view.over) view.over(this);
     this.paintFog(f); g.imageSmoothingEnabled = true; g.drawImage(this.fogC, 0.5, 0.5, S + 1, S + 1, a.sx(-0.5), a.sy(-0.5), (S + 1) * z, (S + 1) * z);
     this.badges(f, W, H);
-    if (view.ghost) { const q = view.ghost, s = C.BUILDINGS[q.type].size; g.globalAlpha = 0.5; g.fillStyle = q.ok ? '#8fd06a' : '#e0533c'; g.fillRect(a.sx(q.x), a.sy(q.y), s * z, s * z); g.globalAlpha = 0.8; this.blit(this.building(q.type, this.player), q.x + s / 2, q.y + s); g.globalAlpha = 1; }
+    /* 和平條約的光牆 */
+    if (w.barrier) { const B = w.barrier, pulse = 0.5 + 0.5 * Math.sin(t * 2.2); for (let y = y0; y <= Math.min(S - 1, y1); y++) for (let x = x0; x <= x1; x++) { const c = y * S + x; if (!B[c] || f.state[c] === FOG.UNSEEN) continue; const X = a.sx(x), Y = a.sy(y); g.fillStyle = 'rgba(120,205,255,' + (0.16 + pulse * 0.08) + ')'; const up = y > 0 && B[c - S]; g.fillRect(X, up ? Y : Y - z * 0.7, z + 0.6, up ? z : z * 1.7); g.fillStyle = 'rgba(190,235,255,' + (0.35 + pulse * 0.25) + ')'; if (!up) g.fillRect(X, Y - z * 0.72, z + 0.6, Math.max(1.5, z * 0.06)); if ((x + y) % 2 === 0) { const h = ((t * 0.35 + (x * 7 + y * 3) % 10 / 10) % 1); g.globalAlpha = 1 - h; g.beginPath(); g.arc(X + z * 0.5, Y + z * 0.9 - h * z * 1.5, z * 0.06, 0, 7); g.fill(); g.globalAlpha = 1; } } }
+    if (view.ghost && view.ghost.cells) { for (const [x, y, ok] of view.ghost.cells) { g.globalAlpha = 0.6; g.fillStyle = ok ? '#8fd06a' : '#e0533c'; g.fillRect(a.sx(x), a.sy(y), z, z); g.globalAlpha = 1; } }
+    else if (view.ghost) { const q = view.ghost, s = C.BUILDINGS[q.type].size; g.globalAlpha = 0.5; g.fillStyle = q.ok ? '#8fd06a' : '#e0533c'; g.fillRect(a.sx(q.x), a.sy(q.y), s * z, s * z); g.globalAlpha = 0.8; const im = this.building(q.type, this.player); this.blit(im, q.x + s / 2, q.y + (im.mid ? s / 2 : s)); g.globalAlpha = 1; }
     g.textAlign = 'center'; g.font = '700 14px system-ui, sans-serif'; g.lineWidth = 3; g.strokeStyle = '#1b130b'; for (const o of this.floaters) { o.t += view.dt; g.globalAlpha = Math.max(0, 1 - o.t); g.strokeText(o.text, a.sx(o.x), a.sy(o.y) - o.t * 28); g.fillStyle = '#fff'; g.fillText(o.text, a.sx(o.x), a.sy(o.y) - o.t * 28); } g.globalAlpha = 1; this.floaters = this.floaters.filter(o => o.t < 1);
     if (a.box) { const b = a.box; g.fillStyle = '#ffffff22'; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.fillRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); g.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); }
   }

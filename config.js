@@ -7,7 +7,7 @@
 (function (root) {
 'use strict';
 
-const VERSION = 8;
+const VERSION = 9;
 
 /* ---------- 1. 資源 ---------- */
 const RESOURCES = {
@@ -30,12 +30,13 @@ const NODES = {
 
 /* ---------- 2. 發展階段 ---------- */
 /* needs：升到此階段前，要先完成幾座「前一階段開放」的建築 */
-const STAGE_ORDER = ['hamlet', 'town', 'city', 'realm'];
+const STAGE_ORDER = ['hamlet', 'town', 'city', 'realm', 'powder'];
 const STAGES = {
-  hamlet: { name: '聚落', cost: {},                                       time: 0,   needs: 0, hallHp: 1.00, badge: 1 },
-  town:   { name: '市鎮', cost: { grain: 380, timber: 140 },              time: 70,  needs: 2, hallHp: 1.15, badge: 2 },
-  city:   { name: '城邦', cost: { grain: 620, iron: 220, silver: 160 },   time: 95,  needs: 2, hallHp: 1.35, badge: 3 },
-  realm:  { name: '王國', cost: { grain: 900, iron: 380, silver: 520 },   time: 125, needs: 2, hallHp: 1.60, badge: 4 }
+  hamlet: { name: '聚落', cost: {},                                       time: 0,   needs: 0, hallHp: 1.00, wallHp: 1.0, badge: 1 },
+  town:   { name: '市鎮', cost: { grain: 380, timber: 140 },              time: 70,  needs: 2, hallHp: 1.15, wallHp: 1.5, badge: 2 },
+  city:   { name: '城邦', cost: { grain: 620, iron: 220, silver: 160 },   time: 95,  needs: 2, hallHp: 1.35, wallHp: 3.2, badge: 3 },
+  realm:  { name: '王國', cost: { grain: 900, iron: 380, silver: 520 },   time: 125, needs: 2, hallHp: 1.60, wallHp: 4.0, badge: 4 },
+  powder: { name: '火器', cost: { grain: 1100, iron: 620, silver: 700 },  time: 145, needs: 0, hallHp: 1.85, wallHp: 5.0, badge: 5 }
 };
 
 /* ---------- 3. 相剋 ---------- */
@@ -71,6 +72,10 @@ const UNITS = {
   lancer:    { name: '重騎兵',   cls: 'heavycav', at: 'stable',    stage: 'city',   cost: { grain: 70, iron: 45, silver: 40 },   time: 32, pop: 2, hp: 135, atk: 13, hit: 'melee',   reload: 1.9, range: 1.0, armor: 25, guard: 30, speed: 1.50, sight: 6, desc: '衝擊主力，避開長矛陣。',           look: { body: 'horse', size: 0.46, weapon: 'lance',     mark: 'barding' } },
   ram:       { name: '衝撞車',   cls: 'siege',    at: 'workshop',  stage: 'city',   cost: { timber: 170, iron: 60 },             time: 38, pop: 3, hp: 210, atk: 24, hit: 'melee',   reload: 4.5, range: 0.9, armor: -20, guard: 400, speed: 0.62, sight: 4, vs: { building: 420, wall: 320, blade: -80, spear: -80, archer: -80, javelin: -80, lightcav: -80, heavycav: -80, worker: -80 }, desc: '不怕箭，專拆建築；怕步兵近身。', look: { body: 'wagon', size: 0.60, weapon: 'log', mark: 'roof' } },
   trebuchet: { name: '拋石機',   cls: 'siege',    at: 'workshop',  stage: 'realm',  cost: { timber: 200, iron: 80, silver: 160 },time: 55, pop: 4, hp: 130, atk: 60, hit: 'missile', reload: 8.0, range: 11,  armor: 0,  guard: 150, speed: 0.50, sight: 8, projectile: 6, splash: 0.9, minRange: 4, vs: { building: 1100, wall: 900 }, desc: '射程最遠的攻城器械，近距離無法還手。', look: { body: 'frame', size: 0.72, weapon: 'arm', mark: 'counterweight' } },
+
+  /* 火器時期：穿甲強、裝填慢，怕騎兵貼近 */
+  gunner:    { name: '火銃兵',   cls: 'archer',   at: 'range',     stage: 'powder', cost: { grain: 50, iron: 35, silver: 40 },   time: 28, pop: 1, hp: 52,  atk: 25, hit: 'missile', reload: 4.4, range: 5.6, pierce: 0.6, armor: 5, guard: 5, speed: 1.02, sight: 7, projectile: 22, vs: { blade: -25, spear: -25, heavycav: 45, lightcav: 15 }, desc: '一發很重、能打穿重甲，但裝填慢，怕騎兵貼近。', look: { body: 'diamond', size: 0.32, weapon: 'gun', mark: 'quiver' } },
+  fieldgun:  { name: '野戰砲',   cls: 'siege',    at: 'workshop',  stage: 'powder', cost: { timber: 120, iron: 180, silver: 180 }, time: 52, pop: 4, hp: 150, atk: 62, hit: 'missile', reload: 6.5, range: 9.0, pierce: 0.5, armor: 0, guard: 120, speed: 0.62, sight: 9, projectile: 17, splash: 0.7, minRange: 2, vs: { building: 640, wall: 1100 }, desc: '平射的火砲，打城牆、建築和密集的隊伍都很痛。', look: { body: 'wagon', size: 0.60, weapon: 'barrel', mark: 'roof' } },
 
   /* 民族精銳：在要塞訓練 */
   shenbi:    { name: '神臂弓手',   people: 'song',     cls: 'archer',   at: 'fortress', stage: 'city', cost: { timber: 45, iron: 25, silver: 35 }, time: 24, pop: 1, hp: 52,  atk: 21, hit: 'missile', reload: 3.4, range: 5.8, armor: 5,  guard: 10, speed: 0.95, sight: 7, projectile: 12, pierce: 0.5, vs: { heavycav: 45 }, desc: '踏張強弩。箭矢無視一半護甲，但上弦慢。', look: { body: 'diamond', size: 0.34, weapon: 'crossbow', mark: 'cap' } },
@@ -113,6 +118,8 @@ const BUILDINGS = {
   smithy:     { name: '鐵匠鋪', cls: 'building', stage: 'town',   cost: { timber: 120, iron: 40 },              time: 38,  size: 3, hp: 980,  armor: 10, guard: 250, sight: 5, pop: 0,  desc: '研究兵器與甲冑。',                  look: { shape: 'square', roof: 'chimney', color: '#6f6660' } },
   workshop:   { name: '匠作坊', cls: 'building', stage: 'city',   cost: { timber: 190, iron: 70 },              time: 48,  size: 3, hp: 1050, armor: 10, guard: 250, sight: 5, pop: 0,  needs: ['smithy'], desc: '製造衝撞車與拋石機。', look: { shape: 'square', roof: 'crane', color: '#84704f' } },
   tower:      { name: '箭樓',   cls: 'building', stage: 'town',   cost: { timber: 60, iron: 90 },               time: 55,  size: 2, hp: 950,  armor: 20, guard: 350, sight: 9, pop: 0,  garrison: 5, shoot: { atk: 7, range: 7.0, reload: 2.0 }, desc: '自動射擊，可駐紮 5 人，駐得越多箭越多。', look: { shape: 'square', roof: 'battlement', color: '#8f8c80' } },
+  wall:       { name: '城牆',   cls: 'wall', stage: 'hamlet', cost: { timber: 6 },                          time: 5,   size: 1, hp: 300,  armor: 45, guard: 500, sight: 1, pop: 0,  desc: '先點起點、再點終點，會連成一線。一開始是木柵，到城邦時期自動變成石牆。', look: { shape: 'square', roof: 'battlement', color: '#8f8c80' } },
+  gate:       { name: '城門',   cls: 'wall', stage: 'hamlet', cost: { timber: 45 },                         time: 18,  size: 2, hp: 700,  armor: 45, guard: 500, sight: 3, pop: 0,  desc: '自己人和盟友可以通過，敵人過不來。可以直接蓋在自己的城牆上。', look: { shape: 'square', roof: 'battlement', color: '#8f8c80' } },
   fortress:   { name: '要塞',   cls: 'building', stage: 'city',   cost: { timber: 150, iron: 340, silver: 140 },time: 150, size: 4, hp: 3600, armor: 60, guard: 500, sight: 10, pop: 15, garrison: 20, shoot: { atk: 14, range: 8.0, reload: 1.8 }, desc: '最強防禦工事，訓練民族精銳、研究民族制度。', look: { shape: 'cross', roof: 'battlement', color: '#8b8a82' } }
 };
 
@@ -179,7 +186,7 @@ const PEOPLES = {
   song: {
     name: '宋', region: '東亞・11–13 世紀', style: '科技與強弩', color: '#b5382f', accent: '#f0dfb4', difficulty: 2,
     history: '商稅與紙幣撐起龐大的職業軍隊，以強弩對抗北方騎兵。',
-    modifiers: [M('tech', '*', 'time', 'mul', { hamlet: 0.92, town: 0.88, city: 0.84, realm: 0.80 }), M('gather', ids('field'), 'rate', 'mul', 1.05), M('unit', cls('lightcav', 'heavycav'), 'cost', 'mul', 1.15)],
+    modifiers: [M('tech', '*', 'time', 'mul', { hamlet: 0.92, town: 0.88, city: 0.84, realm: 0.80, powder: 0.78 }), M('gather', ids('field'), 'rate', 'mul', 1.05), M('unit', cls('lightcav', 'heavycav'), 'cost', 'mul', 1.15)],
     mechanic: { id: 'treasury', name: '市易', desc: '庫存每滿 100 銀，每 30 秒生息 1 銀，最多一次 6 銀。', per: 100, every: 30, gain: 1, max: 6 },
     team: [M('tech', '*', 'cost', 'mul', 0.95)], teamDesc: '盟友研究便宜 5%',
     bonusDesc: ['研究快 8%，每升一階再快 4%', '田地產量 +5%', '弱點：騎兵貴 15%'],
@@ -198,7 +205,7 @@ const PEOPLES = {
   kamakura: {
     name: '鎌倉日本', region: '日本列島・12–14 世紀', style: '精銳步兵', color: '#5b3f86', accent: '#f3ead7', difficulty: 2,
     history: '武士與寺院勢力並立，土地與戰功緊緊相連。',
-    modifiers: [M('unit', cls('blade', 'spear'), 'atk', 'mul', { hamlet: 1.00, town: 1.03, city: 1.06, realm: 1.09 }), M('building', ids('granary', 'field'), 'cost', 'mul', 0.80), M('unit', cls('siege'), 'time', 'mul', 1.25)],
+    modifiers: [M('unit', cls('blade', 'spear'), 'atk', 'mul', { hamlet: 1.00, town: 1.03, city: 1.06, realm: 1.09, powder: 1.12 }), M('building', ids('granary', 'field'), 'cost', 'mul', 0.80), M('unit', cls('siege'), 'time', 'mul', 1.25)],
     mechanic: { id: 'onshou', name: '恩賞', desc: '步兵升上老兵時得 12 銀，升上宿將時得 25 銀。', reward: [0, 12, 25], cls: ['blade', 'spear'] },
     team: [M('unit', cls('spear'), 'time', 'mul', 0.90)], teamDesc: '盟友長矛步兵訓練快 10%',
     bonusDesc: ['市鎮起步兵攻擊 +3%，王國時達 +9%', '糧倉與田地便宜 20%', '弱點：器械製造慢 25%'],
@@ -318,6 +325,13 @@ const RULES = {
   fatigue: { start: 1500, perMinute: 0.12, max: 3 },
   /* 勝負：這些建築全數失去即戰敗；AI 沒有議事堂且兵力低於 surrender(資源價值) 就投降 */
   victory: { buildings: ['hall', 'barracks', 'range', 'stable', 'workshop', 'fortress'], surrender: 420 },
+  /* 和平條約：這段時間不能交戰，國界升起光牆；秒數不受節奏影響 */
+  treaties: { 0: '沒有', 300: '5 分鐘', 600: '10 分鐘', 1200: '20 分鐘' },
+  /* 開局圍牆：ring＝離議事堂的格數；strong＝石牆比木柵堅固的倍率 */
+  fort: { ring: 11, min: 8, strong: 4.5 },
+  forts: { none: '沒有', stone: '石牆與城門' },
+  /* 起始時期：較晚開始會多給農民與資源，先前時期的科技視為已完成；res＝固定資源 */
+  opening: { hamlet: { name: '聚落' }, town: { name: '市鎮', units: { peasant: 4 }, houses: 1, mul: 1.6 }, city: { name: '城邦', units: { peasant: 9 }, houses: 2, mul: 3 }, realm: { name: '王國', units: { peasant: 14 }, houses: 3, mul: 5 }, powder: { name: '火器決戰', units: { peasant: 19 }, houses: 5, res: 10000 } },
   pace: { standard: { name: '標準', gather: 1, time: 1 }, quick: { name: '快速', gather: 1.7, time: 0.55 }, blitz: { name: '閃電', gather: 2.4, time: 0.36, start: { stage: 'town', units: { peasant: 5 }, resources: 1.6 } } },
   /* 階段四：電腦對手。三種難度的採集與戰鬥數值完全相同，差別只在決策；時間為標準節奏的秒數，會隨節奏縮短
    * think 思考間隔、peasants 各階段農民目標、advance 進入下一階段前的農民數、production 各階段兵營類建築上限
@@ -325,16 +339,16 @@ const RULES = {
    * counter 針對敵軍調整兵種的程度(0–1)、retreat 剩下多少兵力就撤退、techs 是否研究、towers 箭樓數 */
   ai: {
     levels: {
-      easy:   { name: '簡單', think: 2.4, peasants: [12, 18, 24, 28], advance: [11, 17, 24], production: [1, 2, 3, 3], push: { first: 900, size: 9,  grow: 4, rest: 200, siege: 1 }, counter: 0.15, retreat: 0,    techs: 0.4, towers: 0 },
-      normal: { name: '普通', think: 1.0, peasants: [16, 28, 40, 48], advance: [14, 25, 36], production: [1, 3, 4, 6], push: { first: 600, size: 14, grow: 7, rest: 120, siege: 2 }, counter: 0.6,  retreat: 0.25, techs: 0.8, towers: 1 },
-      hard:   { name: '困難', think: 0.5, peasants: [20, 38, 56, 66], advance: [17, 32, 46], production: [2, 4, 6, 8], push: { first: 430, size: 18, grow: 10, rest: 75, siege: 3 }, counter: 1.0,  retreat: 0.35, techs: 1.0, towers: 2 }
+      easy:   { name: '簡單', think: 2.4, peasants: [12, 18, 24, 28, 30], advance: [11, 17, 24, 27], production: [1, 2, 3, 3, 3], push: { first: 900, size: 9,  grow: 4, rest: 200, siege: 1 }, counter: 0.15, retreat: 0,    techs: 0.4, towers: 0 },
+      normal: { name: '普通', think: 1.0, peasants: [16, 28, 40, 48, 50], advance: [14, 25, 36, 44], production: [1, 3, 4, 6, 6], push: { first: 600, size: 14, grow: 7, rest: 120, siege: 2 }, counter: 0.6,  retreat: 0.25, techs: 0.8, towers: 1 },
+      hard:   { name: '困難', think: 0.5, peasants: [20, 38, 56, 66, 68], advance: [17, 32, 46, 58], production: [2, 4, 6, 8, 8], push: { first: 430, size: 18, grow: 10, rest: 75, siege: 3 }, counter: 1.0,  retreat: 0.35, techs: 1.0, towers: 2 }
     },
     /* 兵種組合：數字是比例，還沒解鎖的會自動略過 */
     plans: {
-      infantry: { name: '步兵推進', mix: { swordsman: 5, spearman: 3, archer: 2, UNIQUE: 4 } },
-      archers:  { name: '弓弩壓制', mix: { archer: 5, spearman: 4, javelineer: 1, UNIQUE: 5 } },
-      phalanx:  { name: '方陣推進', mix: { spearman: 6, swordsman: 2, archer: 3, UNIQUE: 6 } },
-      mixed:    { name: '諸兵種協同', mix: { swordsman: 3, archer: 3, lancer: 3, spearman: 2, UNIQUE: 5 } },
+      infantry: { name: '步兵推進', mix: { swordsman: 5, spearman: 3, archer: 2, UNIQUE: 4, gunner: 3 } },
+      archers:  { name: '弓弩壓制', mix: { archer: 5, spearman: 4, javelineer: 1, UNIQUE: 5, gunner: 6 } },
+      phalanx:  { name: '方陣推進', mix: { spearman: 6, swordsman: 2, archer: 3, UNIQUE: 6, gunner: 4 } },
+      mixed:    { name: '諸兵種協同', mix: { swordsman: 3, archer: 3, lancer: 3, spearman: 2, UNIQUE: 5, gunner: 4 } },
       cavalry:  { name: '騎兵突襲', mix: { outrider: 2, lancer: 5, swordsman: 3, archer: 2, javelineer: 2, spearman: 2, UNIQUE: 6 } }
     },
     prefer: { song: 'archers', mongol: 'mixed', kamakura: 'infantry', mamluk: 'mixed', venice: 'archers', mali: 'mixed', goryeo: 'archers', daiviet: 'infantry', angkor: 'mixed', novgorod: 'infantry', chola: 'infantry', swiss: 'phalanx' },
@@ -344,13 +358,13 @@ const RULES = {
   },
   /* 階段三：戰鬥。arc＝拋物線高度(格)，0 附近為平射；dot＝背襲判定(越接近 -1 越要正後方) */
   combat: {
-    projectiles: { arrow: { arc: 1.1 }, bolt: { arc: 0.2 }, javelin: { arc: 0.7 }, stone: { arc: 3.2 } },
-    weaponShot: { bow: 'arrow', crossbow: 'bolt', javelin: 'javelin', arm: 'stone' },
+    projectiles: { arrow: { arc: 1.1 }, bolt: { arc: 0.2 }, javelin: { arc: 0.7 }, stone: { arc: 3.2 }, bullet: { arc: 0.02 }, ball: { arc: 0.35 } },
+    weaponShot: { bow: 'arrow', crossbow: 'bolt', javelin: 'javelin', arm: 'stone', gun: 'bullet', barrel: 'ball' },
     hitRadius: 0.55, buildingShotSpeed: 10, volleyGap: 0.09, flankDot: -0.5, leash: 9,
     garrison: { cls: ['worker', 'archer', 'javelin'], heal: 2, arrows: { worker: 0.5, archer: 1, javelin: 1 }, maxExtra: { hall: 8, tower: 5, fortress: 12 } }
   },
   /* 升階計算「前一階段建築」時不算入的種類 */
-  stageIgnore: ['hall', 'house', 'field'],
+  stageIgnore: ['hall', 'house', 'field', 'wall', 'gate'],
   /* 階段二：採集與建造 */
   economy: {
     reseed: { costRate: 0.6, time: 6, autoDefault: true, reserve: 0 }, // 重播花費＝田地造價×costRate；reserve＝自動重播時保留的木材
@@ -430,7 +444,7 @@ function unitStats(ctx, id) {
 }
 function buildingStats(ctx, id) {
   const def = BUILDINGS[id], out = { id, cls: def.cls, armor: def.armor, guard: def.guard };
-  out.hp = Math.round(resolve(ctx, 'building', id, def, 'hp', def.hp) * (id === 'hall' ? STAGES[ctx.stage || 'hamlet'].hallHp : 1));
+  out.hp = Math.round(resolve(ctx, 'building', id, def, 'hp', def.hp) * (id === 'hall' ? STAGES[ctx.stage || 'hamlet'].hallHp : def.cls === 'wall' ? STAGES[ctx.stage || 'hamlet'].wallHp : 1));
   out.cost = costOf(ctx, 'building', id); out.time = timeOf(ctx, 'building', id);
   return out;
 }

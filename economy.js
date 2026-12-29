@@ -14,7 +14,8 @@ class Economy {
   constructor(world, opt) {
     this.w = world; this.time = 0; this.ticks = 0; this.handlers = {};
     this.pace = C.RULES.pace[(opt && opt.pace) || 'standard'];
-    const fast = this.pace.start || {}, st = Object.assign({}, C.RULES.start, { stage: fast.stage || C.RULES.start.stage, units: Object.assign({}, C.RULES.start.units) }); for (const k in fast.units || {}) st.units[k] = (st.units[k] || 0) + fast.units[k]; st.resources = {}; for (const r in C.RULES.start.resources) st.resources[r] = Math.round(C.RULES.start.resources[r] * (fast.resources || 1));
+    const O = C.STAGE_ORDER, late = (opt && opt.stage) || 'hamlet', open = C.RULES.opening[late], fast = Object.assign({}, this.pace.start), top = opt && opt.cap ? O.indexOf(opt.cap) : O.length - 1; if (O.indexOf(late) > O.indexOf(fast.stage || 'hamlet')) { fast.stage = late; fast.units = Object.assign({}, open.units); fast.resources = open.mul; } this.cap = Math.max(top, O.indexOf(fast.stage || 'hamlet')); this.w.eraOf = o => O.indexOf(this.players[o].stage);
+    const st = Object.assign({}, C.RULES.start, { stage: fast.stage || C.RULES.start.stage, units: Object.assign({}, C.RULES.start.units) }); for (const k in fast.units || {}) st.units[k] = (st.units[k] || 0) + fast.units[k]; st.resources = {}; for (const r in C.RULES.start.resources) st.resources[r] = Math.round(C.RULES.start.resources[r] * (fast.resources || 1));
     this.players = world.players.map((p, i) => ({ id: i, people: p.people, stage: st.stage, techs: [], allies: p.allies || [], res: Object.assign({}, st.resources), autoReseed: E.reseed.autoDefault, reserve: E.reseed.reserve, pop: 0, cap: 0, gathered: { grain: 0, timber: 0, iron: 0, silver: 0 } }));
     this.players.forEach((p, i) => {
       const s = world.starts[i], size = C.BUILDINGS.hall.size, hall = world.addBuilding('hall', i, s.x - size / 2, s.y - size / 2, true);
@@ -22,6 +23,11 @@ class Economy {
       const own = C.PEOPLES[p.people].start || {}, crew = Object.assign({}, st.units); for (const type in own.units || {}) crew[type] = (crew[type] || 0) + own.units[type]; for (const r in own.resources || {}) this.players[i].res[r] = Math.max(0, this.players[i].res[r] + own.resources[r]);   // 民族開局調整
       for (const type in crew) for (let n = 0; n < crew[type]; n++, k++) { const q = world.freeNear(s.x - 2 + k % 5, s.y + size / 2 + 1 + Math.floor(k / 5)); this.spawn(type, i, q.x, q.y); }
     });
+    /* 較晚開始：先前時期的科技都已完成 */
+    const from = O.indexOf(st.stage); if (O.indexOf(late) === from && from > 0) this.players.forEach((p, i) => { const P = C.PEOPLES[p.people]; for (const id in C.TECHS) { const t = C.TECHS[id]; if (O.indexOf(t.stage) < from && (!t.people || t.people === p.people) && !P.disabledTechs.includes(id)) p.techs.push(id); } if (open.res) for (const r in p.res) p.res[r] = open.res; this.refresh(i); });
+    /* 較晚開始人比較多，先附幾座民居 */
+    if (O.indexOf(late) === from && open.houses) this.players.forEach((p, i) => { const s = world.starts[i]; let n = open.houses; for (let r = 5; r < 10 && n; r++) for (let j = -r; j <= r && n; j += 1) for (let k = -r; k <= r && n; k += 1) { if (Math.max(Math.abs(j), Math.abs(k)) !== r || j > 1) continue; const x = Math.floor(s.x) + k, y = Math.floor(s.y) + j; let free = true; for (let b = -1; b < 3 && free; b++) for (let a = -1; a < 3; a++) if (!world.inside(x + a, y + b) || world.solid[world.cell(x + a, y + b)]) { free = false; break; } if (free) { this.setHp(world.addBuilding('house', i, x, y, true)); n--; } } });
+    if (opt && opt.treaty) world.raiseBarrier(); if (opt && opt.fort === 'stone') this.fortify();
     this.countPop(); world.fogs.forEach(f => f.update());
   }
   /* ----- 事件：built、deposit、idle、spent、reseed、trained、blocked ----- */
@@ -37,10 +43,10 @@ class Economy {
     const p = this.players[o]; p.cache = p.rates = p.bcache = null;
     const fix = u => { const m = Math.round(this.stats(o, u.type).hp * C.VETERAN[u.rank || 0].hp); if (m !== u.maxHp) { u.hp = u.hp / u.maxHp * m; u.maxHp = m; } };
     for (const u of this.w.units.values()) if (u.owner === o) fix(u);
-    for (const b of this.w.buildings.values()) if (b.owner === o) { (b.garrison || []).forEach(fix); const m = C.buildingStats(this.ctx(o), b.type).hp; if (m !== b.maxHp) { b.hp = b.hp / b.maxHp * m; b.maxHp = m; } }
+    for (const b of this.w.buildings.values()) if (b.owner === o) { (b.garrison || []).forEach(fix); const m = this.hpOf(b); if (m !== b.maxHp) { b.hp = b.hp / b.maxHp * m; b.maxHp = m; } }
     this.countPop();
   }
-  setHp(b) { b.maxHp = C.buildingStats(this.ctx(b.owner), b.type).hp; b.hp = b.progress === 1 ? b.maxHp : b.maxHp * 0.1; if (b.type === 'field') { const m = C.PEOPLES[this.players[b.owner].people].mechanic; b.maxFert = C.NODES.field.amount * (m.id === 'baray' ? m.fert : 1); b.fert = b.maxFert; b.sow = 0; b.auto = this.players[b.owner].autoReseed; } }
+  setHp(b) { b.maxHp = this.hpOf(b); b.hp = b.progress === 1 ? b.maxHp : b.maxHp * 0.1; if (b.type === 'field') { const m = C.PEOPLES[this.players[b.owner].people].mechanic; b.maxFert = C.NODES.field.amount * (m.id === 'baray' ? m.fert : 1); b.fert = b.maxFert; b.sow = 0; b.auto = this.players[b.owner].autoReseed; } }
   afford(o, cost) { return Object.keys(cost).every(r => this.players[o].res[r] >= cost[r]); }
   pay(o, cost, sign) { for (const r in cost) this.players[o].res[r] -= cost[r] * (sign || 1); }
 
@@ -79,20 +85,50 @@ class Economy {
     if (C.STAGE_ORDER.indexOf(p.stage) < C.STAGE_ORDER.indexOf(d.stage)) return no('需要「' + C.STAGES[d.stage].name + '」階段');
     for (const n of d.needs || []) if (![...w.buildings.values()].some(b => b.owner === o && b.type === n && b.progress === 1)) return no('需先蓋好' + C.BUILDINGS[n].name);
     if (checkCost !== false && !this.afford(o, C.costOf(this.ctx(o), 'building', type))) return no('資源不足');
-    for (let j = 0; j < d.size; j++) for (let i = 0; i < d.size; i++) { if (!w.inside(x + i, y + j)) return no('超出地圖'); const c = w.cell(x + i, y + j); if (f.state[c] === W.FOG.UNSEEN) return no('還沒探索到這裡'); if (w.terrain[c] === 0) return no('不能蓋在水上'); if (w.nodeAt[c]) return no('被資源擋住'); if (w.buildAt[c]) return no('和其他建築重疊'); }
+    for (let j = 0; j < d.size; j++) for (let i = 0; i < d.size; i++) { if (!w.inside(x + i, y + j)) return no('超出地圖'); const c = w.cell(x + i, y + j); if (f.state[c] === W.FOG.UNSEEN) return no('還沒探索到這裡'); if (w.terrain[c] === 0) return no('不能蓋在水上'); if (w.nodeAt[c]) return no('被資源擋住'); if (w.barrier && w.barrier[c]) return no('和平條約期間不能蓋在國界上'); const old = w.buildAt[c] && w.buildings.get(w.buildAt[c]); if (old && !(type === 'gate' && old.type === 'wall' && old.owner === o)) return no('和其他建築重疊'); }
     if (!this.reachable(o, x, y, d.size)) return no('農民走不到這裡');
     return { ok: true, reason: '' };
   }
-  hallFlow(o) { for (const b of this.w.buildings.values()) if (b.owner === o && b.type === 'hall') return this.w.flowBuilding(b); return null; }
+  hallFlow(o) { for (const b of this.w.buildings.values()) if (b.owner === o && b.type === 'hall') return this.w.flowBuilding(b, o); return null; }
   reachable(o, x, y, s) { const f = this.hallFlow(o); if (!f) return true; for (let j = -1; j <= s; j++) for (let i = -1; i <= s; i++) if ((i < 0 || j < 0 || i === s || j === s) && this.w.inside(x + i, y + j) && f[this.w.cell(x + i, y + j)] < FAR) return true; return false; }
   build(o, list, type, x, y) {
     const r = this.canBuild(o, type, x, y); if (!r.ok) { this.emit('blocked', { owner: o, reason: r.reason }); return null; }
-    this.pay(o, C.costOf(this.ctx(o), 'building', type)); const b = this.w.addBuilding(type, o, x, y, false); this.setHp(b); b.paid = C.costOf(this.ctx(o), 'building', type);
+    this.pay(o, C.costOf(this.ctx(o), 'building', type)); if (type === 'gate') for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) { const old = this.w.buildings.get(this.w.buildAt[this.w.cell(x + i, y + j)]); if (old) this.w.removeBuilding(old); } const b = this.w.addBuilding(type, o, x, y, false); this.setHp(b); b.paid = C.costOf(this.ctx(o), 'building', type);
     if (!C.BUILDINGS[type].walkable) this.evict(b);
     this.assign(o, list, b.id); return b;
   }
+  /* 城牆：轉角一次，沿直線一格一格放；擋到的格子跳過 */
+  wallCells(x0, y0, x1, y1) { const L = [], put = (x, y) => { if (!L.some(q => q[0] === x && q[1] === y)) L.push([x, y]); }, sx = Math.sign(x1 - x0), sy = Math.sign(y1 - y0); let x = x0, y = y0; put(x, y); if (Math.abs(x1 - x0) >= Math.abs(y1 - y0)) { while (x !== x1) put(x += sx, y); while (y !== y1) put(x, y += sy); } else { while (y !== y1) put(x, y += sy); while (x !== x1) put(x += sx, y); } return L.slice(0, 60); }
+  buildWall(o, list, x0, y0, x1, y1) { let n = 0, why = ''; for (const [x, y] of this.wallCells(x0, y0, x1, y1)) { const r = this.canBuild(o, 'wall', x, y); if (!r.ok) { why = r.reason; if (why === '資源不足') break; continue; } const crew = n ? [] : list; if (this.build(o, crew, 'wall', x, y)) n++; } if (!n) this.emit('blocked', { owner: o, reason: why || '這裡不能蓋' }); else if (why === '資源不足') this.emit('blocked', { owner: o, reason: '木材只夠蓋 ' + n + ' 段' }); return n; }
+  hpOf(b) { return Math.round(C.buildingStats(this.ctx(b.owner), b.type).hp * (b.strong ? Math.max(1, C.RULES.fort.strong / C.STAGES[this.players[b.owner].stage].wallHp) : 1)); }
+  /* 開局圍牆：在每座議事堂外圍立一圈石牆，四面各開一座門 */
+  fortify() {
+    const w = this.w, F = C.RULES.fort, S = w.size;
+    w.starts.forEach((s, o) => {
+      let R = F.ring; const sx = Math.floor(s.x), sy = Math.floor(s.y); w.starts.forEach((t, i) => { if (i !== o) R = Math.min(R, Math.floor(Math.max(Math.abs(t.x - s.x), Math.abs(t.y - s.y)) / 2) - 2); }); R = Math.max(F.min, R);
+      const base = w.flow('fort' + o, w.cellsOf([...w.buildings.values()].find(b => b.owner === o && b.type === 'hall'))), land = (x, y) => w.inside(x, y) && w.terrain[w.cell(x, y)] !== 0 && !w.buildAt[w.cell(x, y)] && !(w.barrier && w.barrier[w.cell(x, y)]), clear = (x, y) => { const c = w.cell(x, y), n = w.nodeAt[c] && w.nodes.get(w.nodeAt[c]); if (n) w.removeNode(n); }, ok = (x, y) => land(x, y) && base[w.cell(x, y)] < FAR, doors = [];
+      for (const [ax, sg] of [[0, -1], [0, 1], [1, -1], [1, 1]]) for (const k of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6]) {   // 每面找一處裡外都走得通的地方
+        const at = (u, v) => ax ? [sx + sg * v, sy + u] : [sx + u, sy + sg * v], P = [at(k, R), at(k + 1, R), at(k, R + 1), at(k + 1, R + 1)]; if (!P.every(p => land(...p)) || ![at(k, R - 1), at(k + 1, R - 1), at(k, R + 2), at(k + 1, R + 2)].every(p => ok(...p))) continue;
+        P.forEach(p => clear(...p)); doors.push([Math.min(...P.map(p => p[0])), Math.min(...P.map(p => p[1]))]); break;
+      }
+      if (!doors.length) return; const add = (t, x, y) => { const b = w.addBuilding(t, o, x, y, true); b.strong = true; this.setHp(b); };
+      doors.forEach(d => add('gate', ...d)); for (let k = -R; k <= R; k++) for (const [x, y] of [[sx + k, sy - R], [sx + k, sy + R], [sx - R, sy + k], [sx + R, sy + k]]) if (land(x, y)) { clear(x, y); add('wall', x, y); }
+    });
+    /* 圍牆可能剛好封住唯一的通道：砍掉路上的樹；還是不通就在自己的牆上開口 */
+    const halls = w.starts.map((s, o) => [...w.buildings.values()].find(b => b.owner === o && b.type === 'hall')), doorOf = o => [...w.buildings.values()].filter(b => b.owner === o && b.type === 'gate');
+    const outer = (o, f) => doorOf(o).some(g => { for (let j = -1; j <= 2; j++) for (let i = -1; i <= 2; i++) if (w.inside(g.x + i, g.y + j) && f[w.cell(g.x + i, g.y + j)] < FAR) return true; return false; });
+    w.starts.forEach((s, o) => w.starts.forEach((t, z) => {
+      if (z === o || w.teams[z] === w.teams[o] || !doorOf(o).length || !doorOf(z).length) return; for (const mode of [0, 1]) {
+        if (outer(z, w.flowBuilding(halls[o], o))) return; const a = w.solidOf(o).slice(); w.nodeAt.forEach((n, c) => { if (n && w.terrain[c]) a[c] = 0; }); if (mode) for (const b of w.buildings.values()) if (b.type === 'wall' && b.owner === o) a[w.cell(b.x, b.y)] = 0;
+        if (w.barrier) w.barrier.forEach((b, c) => { if (b && w.terrain[c] && !w.buildAt[c]) a[c] = 0; }); const f = w.flow('dig' + mode + o, w.cellsOf(halls[o]), 0, o, a); let c = -1; for (const g of doorOf(z)) for (let j = -1; j <= 2; j++) for (let i = -1; i <= 2; i++) if (w.inside(g.x + i, g.y + j)) { const q = w.cell(g.x + i, g.y + j); if (f[q] < FAR && !w.buildAt[q] && (c < 0 || f[q] < f[c])) c = q; } if (c < 0) continue;
+        const open = q => { const n = w.nodeAt[q] && w.nodes.get(w.nodeAt[q]); if (n) w.removeNode(n); const b = w.buildAt[q] && w.buildings.get(w.buildAt[q]); if (b && b.type === 'wall' && b.owner === o) w.removeBuilding(b); };
+        for (let g = 0; f[c] > 0 && g < 999; g++) { open(c); const x = c % S, y = c / S | 0; let best = -1; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (w.inside(x + i, y + j) && f[w.cell(x + i, y + j)] < (best < 0 ? f[c] : f[best]) && !(i && j && (a[y * S + x + i] || a[(y + j) * S + x]))) best = w.cell(x + i, y + j); if (best < 0) break; const bx = best % S, by = best / S | 0; if (bx !== x && by !== y) { open(y * S + bx); open(by * S + x); } c = best; }
+      }
+    }));
+    w.units.forEach(u => { const c = w.cell(u.x, u.y); if (w.solidOf(u.owner)[c]) { const s = w.starts[u.owner], q = w.freeNear(s.x, s.y + 3); u.x = q.x; u.y = q.y; } }); w.animals.forEach(n => { if (w.solid[w.cell(n.x, n.y)]) { const h = n.home || [n.x, n.y], q = w.freeNear(h[0], h[1]); n.x = n.tx = q.x; n.y = n.ty = q.y; } });
+  }
   /* 把工地裡的單位和動物請到走得出去的空格 */
-  evict(b) { const f = this.hallFlow(b.owner), out = q => { if (!this.w.solid[this.w.cell(q.x, q.y)]) return; const s = this.w.freeNear(q.x, q.y, c => !f || f[c] < FAR); if (s) { q.x = s.x; q.y = s.y; if (q.tx !== undefined) { q.tx = q.x; q.ty = q.y; } } }; this.w.units.forEach(out); this.w.nodes.forEach(n => { if (C.NODES[n.kind].animal) out(n); }); }
+  evict(b) { const f = this.hallFlow(b.owner), out = q => { if (!this.w.solidOf(q.owner)[this.w.cell(q.x, q.y)]) return; const s = this.w.freeNear(q.x, q.y, c => !f || f[c] < FAR); if (s) { q.x = s.x; q.y = s.y; if (q.tx !== undefined) { q.tx = q.x; q.ty = q.y; } } }; this.w.units.forEach(out); this.w.nodes.forEach(n => { if (C.NODES[n.kind].animal) out(n); }); }
   /* 取消未完工建築：退回未使用的比例 */
   cancelBuild(o, id) { const b = this.w.buildings.get(id); if (!b || b.owner !== o || b.progress === 1) return; for (const r in b.paid) this.players[o].res[r] += Math.round(b.paid[r] * (1 - b.progress) * C.RULES.refund); this.w.removeBuilding(b); }
   demolish(o, id) { const b = this.w.buildings.get(id); if (b && b.owner === o && b.progress === 1 && b.type !== 'hall') { this.w.removeBuilding(b); this.countPop(); } }
@@ -127,14 +163,14 @@ class Economy {
   /* ================= 搜尋 ================= */
   /* 最近的可用存放建築，以實際步行距離比較 */
   nearestDrop(u, res) {
-    const f = this.w.flowCell(this.w.cell(u.x, u.y)); let best = null, bd = FAR;
+    const f = this.w.flowCell(this.w.cell(u.x, u.y), u.owner); let best = null, bd = FAR;
     for (const b of this.w.buildings.values()) if (b.owner === u.owner && b.progress === 1 && (C.BUILDINGS[b.type].drop || []).includes(res)) { const d = this.w.gap(u, b) < 0.95 ? 0 : this.edge(f, b.x, b.y, b.size); if (d < bd) { bd = d; best = b; } }
     return best;
   }
   edge(f, x, y, s) { let m = FAR; for (let j = -1; j <= s; j++) for (let i = -1; i <= s; i++) if ((i < 0 || j < 0 || i === s || j === s) && this.w.inside(x + i, y + j)) m = Math.min(m, f[this.w.cell(x + i, y + j)]); return m; }
   /* 找最近的同種資源；找不到再找能給同樣資源的其他種類。玩家只會去已探索的地方 */
   nextNode(u, kind, x, y) {
-    const w = this.w, near = w.freeNear(x, y); if (!near) return null; const f = w.flowNear(near.c, E.nextRadius * 10 + 20), fog = w.fogs[u.owner], res = C.NODES[kind].res; let best = null, bd = E.nextRadius * 10;
+    const w = this.w, near = w.freeNear(x, y); if (!near) return null; const f = w.flowNear(near.c, E.nextRadius * 10 + 20, u.owner), fog = w.fogs[u.owner], res = C.NODES[kind].res; let best = null, bd = E.nextRadius * 10;
     for (const same of [true, false]) {
       for (const n of w.nodes.values()) { if (same ? n.kind !== kind : C.NODES[n.kind].res !== res) continue; const c = w.cell(n.x, n.y); if (fog.state[c] === W.FOG.UNSEEN) continue; const d = (C.NODES[n.kind].animal ? f[c] : this.edge(f, Math.floor(n.x), Math.floor(n.y), 1)) - (n.alive === false ? 40 : 0); if (d < bd) { bd = d; best = n; } }
       if (best) return best;
@@ -153,7 +189,7 @@ class Economy {
   }
   act(u, crew) {
     const w = this.w, t = u.task, s = this.stats(u.owner, u.type), step = s.speed * DT;
-    if (t.k === 'move') { if (!w.walk(u, w.route(u, t.c, t.lead), t.x, t.y, Math.min(step, (t.v || 99) * DT)) || Math.hypot(u.x - t.x, u.y - t.y) < 0.1) u.task = null; return; }
+    if (t.k === 'move') { if ((w.solidOf(u.owner)[t.c] && Math.hypot(u.x - t.x, u.y - t.y) < 1.5) || !w.walk(u, w.route(u, t.c, t.lead), t.x, t.y, Math.min(step, (t.v || 99) * DT)) || Math.hypot(u.x - t.x, u.y - t.y) < 0.1) u.task = null; return; }
     if (t.k === 'gather') return this.actGather(u, t, s, step);
     if (t.k === 'drop') return this.actDrop(u, t, step);
     if (t.k === 'farm') return this.actFarm(u, t, s, step);
@@ -177,7 +213,7 @@ class Economy {
   goDrop(u, back) { const b = this.nearestDrop(u, u.carry.res); if (b) { u.task = { k: 'drop', id: b.id, back }; u.stuck = 0; } else this.idle(u, '沒有可交貨的建築'); }
   actDrop(u, t, step) {
     const w = this.w, b = w.buildings.get(t.id); if (!b) { this.goDrop(u, t.back); return; }
-    if (w.gap(u, b) > 0.95) { if (!w.walk(u, w.flowBuilding(b), b.x, b.y, step)) this.idle(u, '走不到'); return; }
+    if (w.gap(u, b) > 0.95) { if (!w.walk(u, w.flowBuilding(b, u.owner), b.x, b.y, step)) this.idle(u, '走不到'); return; }
     const p = this.players[u.owner]; p.res[u.carry.res] += u.carry.amt; p.gathered[u.carry.res] += u.carry.amt; this.emit('deposit', { unit: u, building: b, res: u.carry.res, amt: Math.round(u.carry.amt) }); u.carry = { res: u.carry.res, amt: 0 }; u.task = t.back; u.stuck = 0;
   }
   actFarm(u, t, s, step) {
@@ -199,10 +235,10 @@ class Economy {
     const spot = t.spot && t.ver === w.version ? t.spot : null, arrived = w.gap(u, b) < 0.95 || (spot && Math.hypot(u.x - spot.x, u.y - spot.y) < 0.2);
     if (arrived) { const m = w.center(b); this.lookAt(u, m.x); crew.set(b.id, (crew.get(b.id) || 0) + 1); return; }
     if (spot) { w.walk(u, w.route(u, spot.c), spot.x, spot.y, step); return; }
-    if (!w.walk(u, w.flowBuilding(b), b.x, b.y, step)) { const q = this.nearestSpot(u, b); if (q) { t.spot = q; t.ver = w.version; } else this.idle(u, '走不到工地'); }
+    if (!w.walk(u, w.flowBuilding(b, u.owner), b.x, b.y, step)) { const q = this.nearestSpot(u, b); if (q) { t.spot = q; t.ver = w.version; } else this.idle(u, '走不到工地'); }
   }
   /* 工地被圍住時，找走得到而且最靠近的落腳點 */
-  nearestSpot(u, b) { const w = this.w, f = w.flowCell(w.cell(u.x, u.y)), R = E.siteReach; let best = null, bd = R; for (let y = b.y - R; y < b.y + b.size + R; y++) for (let x = b.x - R; x < b.x + b.size + R; x++) { if (!w.inside(x, y)) continue; const c = w.cell(x, y); if (f[c] === FAR) continue; const d = w.gap({ x: x + 0.5, y: y + 0.5 }, b) + f[c] / 1e5; if (d < bd) { bd = d; best = { x: x + 0.5, y: y + 0.5, c }; } } return best; }
+  nearestSpot(u, b) { const w = this.w, f = w.flowCell(w.cell(u.x, u.y), u.owner), R = E.siteReach; let best = null, bd = R; for (let y = b.y - R; y < b.y + b.size + R; y++) for (let x = b.x - R; x < b.x + b.size + R; x++) { if (!w.inside(x, y)) continue; const c = w.cell(x, y); if (f[c] === FAR) continue; const d = w.gap({ x: x + 0.5, y: y + 0.5 }, b) + f[c] / 1e5; if (d < bd) { bd = d; best = { x: x + 0.5, y: y + 0.5, c }; } } return best; }
   construct(b, n) {
     if (!b) return; const time = C.timeOf(this.ctx(b.owner), 'building', b.type) * this.pace.time, k = Math.pow(n, E.builderPower) * DT / time;
     if (b.progress < 1) { b.progress += k; b.hp = Math.min(b.maxHp, b.hp + b.maxHp * 0.9 * k); if (b.progress >= 1) { b.progress = 1; b.hp = b.maxHp; this.countPop(); this.emit('built', b); } return; }
@@ -225,7 +261,7 @@ class Economy {
     if (b.rally) { const c = this.w.cell(b.rally.x, b.rally.y), n = this.w.nodeAt[c] || ([...this.w.animals.values()].find(a => Math.hypot(a.x - b.rally.x, a.y - b.rally.y) < 1) || {}).id, h = this.w.buildAt[c]; if (n && q.type === 'peasant') this.gather(b.owner, [u.id], n); else if (h && h !== b.id && q.type === 'peasant') this.assign(b.owner, [u.id], h); else this.move(b.owner, [u.id], b.rally.x, b.rally.y); }
   }
   /* 輕微推開重疊的單位 */
-  separate() { const L = [...this.w.units.values()].sort((a, b) => a.x - b.x || a.id - b.id), w = this.w, push = (u, x, y) => { if (!w.solid[w.cell(u.x + x, u.y)] && w.inside(u.x + x, u.y)) u.x += x; if (!w.solid[w.cell(u.x, u.y + y)] && w.inside(u.x, u.y + y)) u.y += y; }; for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length && L[j].x - L[i].x < 0.36; j++) { const a = L[i], b = L[j]; if ((a.task && a.task.k === 'farm') || (b.task && b.task.k === 'farm')) continue; let dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy); if (d > 0.36) continue; if (d < 0.01) { dx = 0.1; dy = (a.id % 3 - 1) * 0.1; d = 0.14; } const k = (0.36 - d) * 0.12 / d; push(a, -dx * k, -dy * k); push(b, dx * k, dy * k); } }
+  separate() { const L = [...this.w.units.values()].sort((a, b) => a.x - b.x || a.id - b.id), w = this.w, push = (u, x, y) => { const solid = w.solidOf(u.owner); if (!solid[w.cell(u.x + x, u.y)] && w.inside(u.x + x, u.y)) u.x += x; if (!solid[w.cell(u.x, u.y + y)] && w.inside(u.x, u.y + y)) u.y += y; }; for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length && L[j].x - L[i].x < 0.36; j++) { const a = L[i], b = L[j]; if ((a.task && a.task.k === 'farm') || (b.task && b.task.k === 'farm')) continue; let dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy); if (d > 0.36) continue; if (d < 0.01) { dx = 0.1; dy = (a.id % 3 - 1) * 0.1; d = 0.14; } const k = (0.36 - d) * 0.12 / d; push(a, -dx * k, -dy * k); push(b, dx * k, dy * k); } }
 }
 
 const api = { Economy };

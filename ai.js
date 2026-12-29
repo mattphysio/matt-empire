@@ -45,7 +45,7 @@ class Opponent {
   }
   get me() { return this.eco.players[this.o]; }
   get time() { return this.eco.time; }
-  get late() { return this.levelId !== 'easy' && this.time > A.late.time * this.pace; }
+  get late() { return this.levelId !== 'easy' && this.time - this.war.treaty > A.late.time * this.pace; }
   get stage() { return ORDER.indexOf(this.me.stage); }
   random() { let t = this.rng = (this.rng + 0x6D2B79F5) | 0; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }
   tick() { if (this.war.dead[this.o] || this.time < this.next) return; this.next = this.time + this.L.think * Math.max(0.5, this.pace); TREE(this); }
@@ -57,7 +57,7 @@ class Opponent {
     const w = this.w, o = this.o, fog = w.fogs[o];
     this.peasants = []; this.army = []; this.mine = []; this.sites = [];
     for (const u of w.units.values()) if (u.owner === o && !C.UNITS[u.type].spawnOnly) (u.type === 'peasant' ? this.peasants : this.army).push(u);
-    for (const b of w.buildings.values()) if (b.owner === o) (b.progress === 1 ? this.mine : this.sites).push(b);
+    for (const b of w.buildings.values()) if (b.owner === o && C.BUILDINGS[b.type].cls !== 'wall') (b.progress === 1 ? this.mine : this.sites).push(b);
     this.hall = this.mine.find(b => b.type === 'hall') || null; if (this.hall) this.home = w.center(this.hall);
     const inside = this.mine.reduce((s, b) => s + (b.garrison || []).filter(u => u.type === 'peasant').length, 0);
     this.count = { peasants: this.peasants.length + inside + this.mine.reduce((s, b) => s + b.queue.filter(q => q.type === 'peasant').length, 0) };
@@ -67,9 +67,9 @@ class Opponent {
     this.visible = []; for (const u of w.units.values()) if (this.war.foe(o, u.owner) && fog.at(u.x, u.y) === W.FOG.VISIBLE) { this.visible.push(u); if (C.UNITS[u.type].cls !== 'worker') this.seen.set(u.id, { type: u.type, x: u.x, y: u.y, t: this.time }); }
     for (const [id, s] of this.seen) if (this.time - s.t > A.memory || (fog.at(s.x, s.y) === W.FOG.VISIBLE && !w.units.has(id))) this.seen.delete(id);
     const mix = {}; let sum = 0; for (const s of this.seen.values()) { const v = worth(s.type), c = C.UNITS[s.type].cls; mix[c] = (mix[c] || 0) + v; sum += v; } for (const c in mix) mix[c] /= sum; this.enemyMix = mix; this.enemyWorth = sum;
-    this.foes = [...fog.ghosts.values()].filter(b => this.war.foe(o, b.owner));
+    this.foes = []; this.ramparts = []; for (const b of fog.ghosts.values()) if (this.war.foe(o, b.owner)) (C.BUILDINGS[b.type].cls === 'wall' ? this.ramparts : this.foes).push(b);
     /* 靠近我方建築的敵軍算威脅；落單的哨騎不必大驚小怪 */
-    this.threats = this.visible.filter(u => C.UNITS[u.type].cls !== 'worker' && this.mine.concat(this.sites).some(b => w.gap(u, b) < A.threatRadius)); if (this.threats.length === 1 && this.threats[0].type === 'outrider' && !this.peasants.some(p => hyp(p, this.threats[0]) < 3)) this.threats = []; if (this.threats.length) this.lastThreat = this.time;
+    this.threats = this.visible.filter(u => C.UNITS[u.type].cls !== 'worker' && this.mine.concat(this.sites).some(b => w.gap(u, b) < A.threatRadius)); if (this.threats.length === 1 && this.threats[0].type === 'outrider' && !this.peasants.some(p => hyp(p, this.threats[0]) < 3)) this.threats = []; if (this.war.peace) this.threats = []; if (this.threats.length) this.lastThreat = this.time;
     return true;
   }
   has(type) { return this.mine.filter(b => b.type === type).length; }
@@ -230,7 +230,7 @@ class Opponent {
     const n = {}, all = this.army.map(u => u.type); this.mine.forEach(b => b.queue.forEach(q => { if (q.type !== 'peasant') all.push(q.type); })); all.forEach(t => { n[t] = (n[t] || 0) + 1; }); const depth = this.levelId === 'hard' ? 2 : 1;
     if (!this.scoutUnit && this.foes.length === 0 && this.has('stable') && !n.outrider) this.tryTrain('outrider', 1);
     if (this.count.peasants < this.L.advance[0] * 0.75 && !this.threats.length) return false;
-    const siege = (n.ram || 0) + (n.trebuchet || 0); if (this.has('workshop') && siege < this.siegeWanted()) { const t = C.canTrain(this.eco.ctx(this.o), 'trebuchet') && (n.trebuchet || 0) <= (n.ram || 0) ? 'trebuchet' : 'ram'; if (!this.tryTrain(t, 1) && all.length >= 8) { const c = C.costOf(this.eco.ctx(this.o), 'unit', t); this.goal.reserve = Object.assign({}, this.goal.reserve); for (const r in c) this.goal.reserve[r] = Math.max(this.goal.reserve[r] || 0, c[r]); } } // 缺攻城器械時先存錢，不然拆不掉建築
+    const siege = (n.ram || 0) + (n.trebuchet || 0) + (n.fieldgun || 0); if (this.has('workshop') && siege < this.siegeWanted()) { const t = C.canTrain(this.eco.ctx(this.o), 'trebuchet') && (n.trebuchet || 0) <= (n.ram || 0) ? 'trebuchet' : C.canTrain(this.eco.ctx(this.o), 'fieldgun') ? 'fieldgun' : 'ram'; if (!this.tryTrain(t, 1) && all.length >= 8) { const c = C.costOf(this.eco.ctx(this.o), 'unit', t); this.goal.reserve = Object.assign({}, this.goal.reserve); for (const r in c) this.goal.reserve[r] = Math.max(this.goal.reserve[r] || 0, c[r]); } } // 缺攻城器械時先存錢，不然拆不掉建築
     const total = Math.max(1, all.length - siege), order = Object.keys(this.shares).sort((a, b) => (this.shares[b] - (n[b] || 0) / total) - (this.shares[a] - (n[a] || 0) / total)); let made = 0;
     for (const id of order) { if (this.tryTrain(id, depth)) { made++; if (made >= 3) break; } } return made > 0;
   }
@@ -246,7 +246,7 @@ class Opponent {
     const u = this.scoutUnit, w = this.w, fog = w.fogs[this.o]; if (!u || this.time < 1.5) return false; const danger = this.visible.filter(v => v.type !== 'peasant' && hyp(v, u) < 6);
     if ((u.hp < u.maxHp * 0.45 || danger.length > 1) && hyp(u, this.home) > 8) { this.eco.move(this.o, [u.id], this.home.x + 2, this.home.y + 3); return true; } if (u.task && u.task.k === 'move') return true;
     const found = this.foes.some(b => b.type === 'hall'); if (found && this.time < (this.rescout || 0)) return true;
-    const f = w.flowCell(w.cell(u.x, u.y)), S = w.size; let best = -1, bs = -1e9;
+    const f = w.flowCell(w.cell(u.x, u.y), this.o), S = w.size; let best = -1, bs = -1e9;
     for (let i = 0; i < 160; i++) { const x = Math.floor(this.random() * S), y = Math.floor(this.random() * S), c = w.cell(x, y); if (f[c] === FAR) continue; let fresh = 0; for (let j = -4; j <= 4; j += 2) for (let k = -4; k <= 4; k += 2) if (w.inside(x + k, y + j) && fog.state[w.cell(x + k, y + j)] === W.FOG.UNSEEN) fresh++; const home = Math.hypot(x - this.home.x, y - this.home.y), s = fresh * 3 - f[c] / 14 - (this.time < 45 * this.pace ? home * 1.2 : 0); if (fresh && s > bs) { bs = s; best = c; } }
     if (found) { const h = this.foes.find(b => b.type === 'hall'), a = this.random() * 6.283; this.rescout = this.time + 60 * this.pace; const q = w.freeNear(Math.max(1, Math.min(S - 2, h.x + 2 + Math.cos(a) * 10)), Math.max(1, Math.min(S - 2, h.y + 2 + Math.sin(a) * 10))); this.eco.move(this.o, [u.id], q.x, q.y); return true; }
     if (best < 0) { const q = { x: this.home.x, y: this.home.y + 4 }; if (hyp(u, q) > 5) this.eco.move(this.o, [u.id], q.x, q.y); return true; } this.eco.move(this.o, [u.id], best % S + 0.5, Math.floor(best / S) + 0.5); return true;
@@ -258,10 +258,10 @@ class Opponent {
   armyPop(list) { return list.reduce((s, u) => s + this.eco.stats(this.o, u.type).pop, 0); }
   pushSize() { return Math.min(C.RULES.maxPop * 0.34, this.L.push.size + this.wave * this.L.push.grow); }
   readyToPush() {
-    const P = this.L.push, size = this.armyPop(this.army); if (this.time < P.first * this.pace) return false;
+    const P = this.L.push, size = this.armyPop(this.army); if (this.time < Math.max(P.first * this.pace, this.war.treaty ? this.war.treaty + 12 : 0)) return false;
     /* 剛打退敵軍、而且兵力明顯佔優，就趁勢反攻，不等休整 */
     if (this.levelId !== 'easy' && this.lastThreat > 0 && this.time - this.lastThreat < 25 && size >= P.size && this.strength(this.army) > this.enemyWorth * 1.5 + 400) return true;
-    if (this.time < this.restUntil) return false; const siege = this.army.filter(u => C.UNITS[u.type].cls === 'siege').length; const waited = this.time - Math.max(this.restUntil, P.first * this.pace); if (size < this.pushSize() && !(waited > P.rest * 2 * this.pace && size >= Math.max(P.size, this.pushSize() * 0.55))) return false; // 等太久就用手上的兵力出擊
+    if (this.time < this.restUntil) return false; const siege = this.army.filter(u => C.UNITS[u.type].cls === 'siege').length; const waited = this.time - Math.max(this.restUntil, P.first * this.pace, this.war.treaty); if (size < this.pushSize() && !(waited > P.rest * 2 * this.pace && size >= Math.max(P.size, this.pushSize() * 0.55))) return false; // 等太久就用手上的兵力出擊
     if (siege >= Math.min(P.siege, this.siegeWanted())) return true; return size >= this.pushSize() * 1.5 || !this.has('workshop');       // 等攻城器械，但不會無限等
   }
   startPush() { this.wave++; this.push = { phase: 'stage', ids: new Set(this.army.map(u => u.id)), started: this.time, power: this.strength(this.army), at: null }; this.me.raid = this.push.prey = this.pickPrey(); const t = this.pushTarget(); this.push.goal = t; this.push.camp = this.campPoint(t); this.marchAll(this.push.camp); return true; }
@@ -273,6 +273,8 @@ class Opponent {
   /* 沒找到敵人基地時，派大軍去還沒探索的地方 */
   pushTarget() {
     const from = this.pushCenter() || this.home; const mark = this.push && this.push.prey, only = this.foes.filter(b => b.owner === mark); const L = (only.length ? only : this.foes.slice()).sort((a, b) => this.targetScore(a, from) - this.targetScore(b, from)); if (L.length) { const b = L[0], c = this.w.center(b); return { id: b.id, x: c.x, y: c.y, size: b.size }; }
+    /* 只看得到城牆、看不到裡面：先打那座城牆，優先找城門 */
+    if (this.ramparts.length) { const near = this.ramparts.filter(b => !mark || b.owner === mark), b = (near.length ? near : this.ramparts).slice().sort((p, q) => hyp(p, from) + (p.type === 'gate' ? 0 : 6) - hyp(q, from) - (q.type === 'gate' ? 0 : 6))[0]; return { id: b.id, x: b.x + b.size / 2, y: b.y + b.size / 2, size: b.size }; }
     const w = this.w, f = this.eco.hallFlow(this.o), fog = w.fogs[this.o]; let best = null, bs = -1; for (let i = 0; i < 260; i++) { const c = Math.floor(this.random() * w.n); if ((f && f[c] === FAR) || fog.state[c] !== W.FOG.UNSEEN) continue; const p = { x: c % w.size + 0.5, y: Math.floor(c / w.size) + 0.5 }, d = hyp(p, this.home); if (d > bs) { bs = d; best = p; } }
     return best || { x: w.size - this.home.x, y: w.size - this.home.y };
   }
@@ -287,7 +289,7 @@ class Opponent {
     const near = this.visible.filter(v => v.type !== 'peasant' && hyp(v, c) < 12); if (this.L.retreat && !this.late && power < P.power * this.L.retreat && this.strength(near) > power * 0.9) { P.phase = 'retreat'; P.at = this.time; const r = this.front(5); this.war.move(this.o, U.map(u => u.id), r.x, r.y); return true; }
     if (P.phase === 'stage') { const there = U.filter(u => hyp(u, P.camp) < 7).length; if (there >= U.length * 0.7 || this.time - P.started > 150 * this.pace || near.length > 3) { P.phase = 'assault'; P.at = this.time; P.goal = this.pushTarget(); } else { const lost = U.filter(u => !u.task && hyp(u, P.camp) > 7); if (lost.length) this.war.attackMove(this.o, lost.map(u => u.id), P.camp.x, P.camp.y); return true; } }
     /* 總攻：攻城器械拆最近的建築，其他部隊邊走邊打 */
-    if (!P.goal || (P.goal.id && !this.foes.some(b => b.id === P.goal.id)) || (!P.goal.id && (this.foes.length || hyp(c, P.goal) < 5))) P.goal = this.pushTarget(); const g = P.goal;
+    if (!P.goal || (P.goal.id && !this.foes.some(b => b.id === P.goal.id) && (this.foes.length || !this.ramparts.some(b => b.id === P.goal.id))) || (!P.goal.id && (this.foes.length || hyp(c, P.goal) < 5))) P.goal = this.pushTarget(); const g = P.goal;
     for (const u of U) { if (C.UNITS[u.type].cls !== 'siege' || (u.task && u.task.k === 'attack')) continue; const b = this.foes.filter(b => this.w.buildings.has(b.id)).sort((p, q) => this.targetScore(p, u) - this.targetScore(q, u))[0]; if (b) this.war.attack(this.o, [u.id], b.id); else if (!u.task) this.war.attackMove(this.o, [u.id], g.x, g.y); }
     const free = U.filter(u => !u.task && C.UNITS[u.type].cls !== 'siege'), close = free.filter(u => g.id && this.w.buildings.has(g.id) && this.w.gap(u, this.w.buildings.get(g.id)) < 6), far = free.filter(u => !close.includes(u)); if (close.length) this.war.attack(this.o, close.map(u => u.id), g.id); if (far.length) this.war.attackMove(this.o, far.map(u => u.id), g.x, g.y);
     /* 援軍：湊滿一小隊再上前線 */

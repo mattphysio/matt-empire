@@ -15,9 +15,9 @@ class Game {
     const list = [{ people: opt.people, team: 0 }, ...opt.rivals], teams = this.teams = list.map(p => p.team), players = list.map((p, i) => ({ people: p.people, allies: list.filter((q, j) => j !== i && q.team === p.team).map(q => q.people) }));
     root.PALETTE.assign(teams);
     this.world = new root.WORLD.World({ players, seats: root.WORLD.seating(teams, opt.layout ? opt.seed : undefined), teams, map: opt.map, sight: opt.sight, seed: opt.seed, size: C.RULES.maps[opt.size] });
-    this.eco = new root.ECONOMY.Economy(this.world, { pace: opt.pace });
-    const mul = C.RULES.startLevels[opt.start].mul; for (const p of this.eco.players) for (const r in p.res) p.res[r] = Math.round(p.res[r] * mul);
-    this.war = new root.COMBAT.Combat(this.world, this.eco, { teams });
+    this.eco = new root.ECONOMY.Economy(this.world, { pace: opt.pace, stage: opt.stage, cap: opt.cap, treaty: opt.treaty, fort: opt.fort });
+    const mul = C.RULES.startLevels[opt.start].mul; if (opt.stage !== 'powder') for (const p of this.eco.players) for (const r in p.res) p.res[r] = Math.round(p.res[r] * mul);
+    this.war = new root.COMBAT.Combat(this.world, this.eco, { teams, treaty: opt.treaty });
     this.tech = new root.TECH.TechTree(this.world, this.eco);
     this.rivals = opt.rivals.map((r, i) => new root.AI.Opponent(this.world, this.eco, this.war, this.tech, i + 1, r.level));
     this.camera = new root.WORLD.Camera(this.world, canvas); this.minimap = new root.WORLD.Minimap(this.world, minimap, this.camera, 0);
@@ -55,7 +55,7 @@ class Game {
   /* ----- 分數：限時對局與戰後統計共用 ----- */
   score(o) { const S = C.RULES.score, p = this.eco.players[o], sum = c => Object.values(c).reduce((a, b) => a + b, 0); let v = this.stats[o].kills * S.kill + C.STAGE_ORDER.indexOf(p.stage) * S.stage + p.techs.length * S.tech; if (this.war.dead[o]) return Math.round(this.stats[o].kills * S.kill); for (const u of this.world.units.values()) if (u.owner === o) v += sum(C.UNITS[u.type].cost) * S.army; for (const b of this.world.buildings.values()) if (b.owner === o && b.progress === 1) v += sum(C.BUILDINGS[b.type].cost) * S.building; return Math.round(v); }
   teamScore(t) { const L = this.teams.map((x, i) => i).filter(i => this.teams[i] === t); return Math.round(L.reduce((s, i) => s + this.score(i), 0) / L.length); }
-  checkLimit() { if (!this.opt.limit || this.time < this.opt.limit) return; const mine = this.teamScore(0); this.finish([...new Set(this.teams)].every(t => t === 0 || this.teamScore(t) < mine), 'time'); }
+  checkLimit() { if (!this.opt.limit || this.time < this.opt.limit + (this.opt.treaty || 0)) return; const mine = this.teamScore(0); this.finish([...new Set(this.teams)].every(t => t === 0 || this.teamScore(t) < mine), 'time'); }
   surrender() { if (!this.over) this.war.surrender(0); }
   finish(win, reason) { this.over = true; this.win = win; this.reason = reason; this.sample(); if (this.onEnd) this.onEnd(this); }
 

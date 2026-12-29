@@ -15,7 +15,7 @@ const R = C.RULES.combat, GR = R.garrison, DT = 1 / C.RULES.tick, GRID = 4;
 class Combat {
   constructor(world, eco, opt) {
     this.w = world; this.eco = eco; this.handlers = {}; this.shots = []; this.volleys = []; this.effects = []; this.grid = new Map(); this.time = 0;
-    this.teams = (opt && opt.teams) || eco.players.map((_, i) => i); this.dead = eco.players.map(() => false);
+    this.teams = (opt && opt.teams) || eco.players.map((_, i) => i); this.dead = eco.players.map(() => false); this.treaty = (opt && opt.treaty) || 0;
     const remove = world.removeBuilding.bind(world);        // 建築消失前，先把駐軍放出來
     world.removeBuilding = b => { const crew = b.garrison || []; b.garrison = []; remove(b); crew.forEach(u => this.eject(b, u)); };
   }
@@ -23,6 +23,7 @@ class Combat {
   on(name, fn) { (this.handlers[name] = this.handlers[name] || []).push(fn); }
   emit(name, data) { (this.handlers[name] || []).forEach(fn => fn(data)); }
   foe(a, b) { return this.teams[a] !== this.teams[b]; }
+  get peace() { return this.time < this.treaty; }
   find(id) { return this.w.units.get(id) || this.w.buildings.get(id) || null; }
   isB(t) { return t.size !== undefined; }
   pos(t) { return this.isB(t) ? this.w.center(t) : t; }
@@ -42,9 +43,9 @@ class Combat {
   /* 目標正和別人交戰，而攻擊者在它背後 */
   flanking(u, t) { if (this.isB(t) || !t.task || t.task.k !== 'attack' || t.task.id === u.id) return false; const z = this.find(t.task.id); if (!z) return false; const p = this.pos(z), ax = u.x - t.x, ay = u.y - t.y, bx = p.x - t.x, by = p.y - t.y; return (ax * bx + ay * by) / ((Math.hypot(ax, ay) * Math.hypot(bx, by)) || 1) < R.flankDot; }
   /* 久戰失修：建築承受傷害的倍率 */
-  fatigue() { const f = C.RULES.fatigue, p = this.eco.pace.time; return 1 + Math.min(f.max, Math.max(0, this.time - f.start * p) / (60 * p) * f.perMinute); }
+  fatigue() { const f = C.RULES.fatigue, p = this.eco.pace.time; return 1 + Math.min(f.max, Math.max(0, this.time - this.treaty - f.start * p) / (60 * p) * f.perMinute); }
   hurt(t, a, src, owner, k) {
-    if (!t || t.hp <= 0) return; const flank = src && src.hp > 0 && !this.isB(src) && this.flanking(src, t), d = C.damage(a, this.defenceStats(t), (k || 1) * (flank ? C.COMBAT.flank : 1) * (this.isB(t) ? this.fatigue() : 1)); t.hp -= d; t.lastHit = this.time;
+    if (!t || t.hp <= 0 || (this.peace && owner !== undefined && this.foe(owner, t.owner))) return; const flank = src && src.hp > 0 && !this.isB(src) && this.flanking(src, t), d = C.damage(a, this.defenceStats(t), (k || 1) * (flank ? C.COMBAT.flank : 1) * (this.isB(t) ? this.fatigue() : 1)); t.hp -= d; t.lastHit = this.time;
     const p = this.pos(t); this.effects.push({ k: this.isB(t) ? 'dust' : 'blood', x: p.x, y: p.y - 0.35, t: 0, life: 0.45 }); this.emit('hit', { target: t, damage: d, owner, flank });
     if (t.hp <= 0) { this.kill(t, src, owner); return; }
     if (this.isB(t) || !this.soldier(t)) { if (!(this.alarmAt > this.time - 8 && this.alarmOf === t.owner)) { this.alarmAt = this.time; this.alarmOf = t.owner; this.emit('alarm', { owner: t.owner, target: t }); } }
@@ -68,7 +69,7 @@ class Combat {
   mine(o, list) { return list.map(i => this.w.units.get(i)).filter(u => u && u.owner === o); }
   /* 為整隊分配不重疊的落腳格 */
   spread(units, x, y) { const used = new Set(), S = this.w.size; x = Math.max(0, Math.min(S - 1, x)); y = Math.max(0, Math.min(S - 1, y)); return units.map(() => { const q = this.w.freeNear(x, y, c => !used.has(c)); if (q) used.add(q.c); return q; }); }
-  attack(o, list, id) { const t = this.find(id); if (!t || !this.foe(o, t.owner)) return; for (const u of this.mine(o, list)) { u.hold = false; u.stuck = 0; u.task = { k: 'attack', id, auto: false, resume: null }; } }
+  attack(o, list, id) { const t = this.find(id); if (!t || !this.foe(o, t.owner)) return; if (this.peace) { this.emit('blocked', { owner: o, reason: '和平條約期間不能交戰' }); return; } for (const u of this.mine(o, list)) { u.hold = false; u.stuck = 0; u.task = { k: 'attack', id, auto: false, resume: null }; } }
   attackMove(o, list, x, y) { const U = this.mine(o, list), P = this.spread(U, x, y); U.forEach((u, i) => { if (!P[i]) return; u.hold = false; u.stuck = 0; u.task = { k: 'amove', x: P[i].x, y: P[i].y, c: P[i].c, lead: (P.find(Boolean) || {}).c }; }); }
   patrol(o, list, x, y) { const U = this.mine(o, list), P = this.spread(U, x, y); U.forEach((u, i) => { if (!P[i]) return; const s = this.w.freeNear(u.x, u.y); u.hold = false; u.stuck = 0; u.task = { k: 'patrol', leg: 0, ends: [P[i], { x: s.x, y: s.y, c: s.c }] }; }); }
   stop(o, list) { for (const u of this.mine(o, list)) { u.task = null; u.hold = false; } }
@@ -101,16 +102,17 @@ class Combat {
   around(x, y, r, fn) { for (let j = Math.floor((y - r) / GRID); j <= Math.floor((y + r) / GRID); j++) for (let i = Math.floor((x - r) / GRID); i <= Math.floor((x + r) / GRID); i++) for (const u of this.grid.get(i + ',' + j) || []) if (u.hp > 0 && this.w.units.has(u.id) && Math.hypot(u.x - x, u.y - y) <= r) fn(u); }
   /* 優先打威脅大的：軍隊 > 會射擊的建築 > 農民 > 其他建築；衝撞車只找建築 */
   seek(u, r) {
+    if (this.peace) return null;
     const s = C.UNITS[u.type], min = s.minRange || 0, ram = s.cls === 'siege' && s.hit === 'melee'; let best = null, bs = 1e9; const put = (t, v) => { if (v < bs) { bs = v; best = t; } };
     if (!ram) this.around(u.x, u.y, r, t => { if (this.foe(u.owner, t.owner)) { const d = Math.hypot(t.x - u.x, t.y - u.y); if (d >= min) put(t, d + (this.soldier(t) ? 0 : 4)); } });
-    for (const b of this.w.buildings.values()) if (this.foe(u.owner, b.owner)) { const d = this.w.gap(u, b); if (d <= r && d >= min) put(b, d + (s.cls === 'siege' ? 0 : C.BUILDINGS[b.type].shoot ? 6 : 12)); }
+    for (const b of this.w.buildings.values()) if (this.foe(u.owner, b.owner) && C.BUILDINGS[b.type].cls !== 'wall') { const d = this.w.gap(u, b); if (d <= r && d >= min) put(b, d + (s.cls === 'siege' ? 0 : C.BUILDINGS[b.type].shoot ? 6 : 12)); }
     return best;
   }
   engage(u, t) { const old = u.task; u.task = { k: 'attack', id: t.id, auto: true, resume: old && old.k !== 'attack' ? old : old ? old.resume : null, post: old ? null : { x: u.x, y: u.y } }; u.stuck = 0; }
 
   /* ================= 模擬 ================= */
   tick() {
-    this.time += DT; const w = this.w, T = this.eco.ticks; if (T % 3 === 0) this.rebuild(); if (T % 10 === 0) this.auras();
+    const calm = this.peace; this.time += DT; if (calm && !this.peace) { this.w.dropBarrier(); this.emit('peace', {}); } const w = this.w, T = this.eco.ticks; if (T % 3 === 0) this.rebuild(); if (T % 10 === 0) this.auras();
     for (const u of [...w.units.values()]) {
       if (u.hp <= 0) continue; u.cd = Math.max(0, (u.cd || 0) - DT); if (u.pose > 0) u.pose--; u.vx = u.x - (u.px === undefined ? u.x : u.px); u.vy = u.y - (u.py === undefined ? u.y : u.py); u.px = u.x; u.py = u.y; u.still = Math.hypot(u.vx, u.vy) < 0.004 ? (u.still || 0) + DT : 0;
       const k = u.task ? u.task.k : null;
@@ -124,20 +126,32 @@ class Combat {
     for (const e of this.effects) e.t += DT; this.effects = this.effects.filter(e => e.t < e.life);
   }
   auras() { for (const u of this.w.units.values()) { const m = C.PEOPLES[this.eco.players[u.owner].people].mechanic; if (m.id === 'phalanx' && C.UNITS[u.type].cls === 'spear') { let n = 0; this.around(u.x, u.y, m.radius, t => { if (t !== u && t.owner === u.owner && C.UNITS[t.type].cls === 'spear') n++; }); if (n >= m.near) u.phalanx = this.time + 0.8; } const a = C.UNITS[u.type].aura; if (a) this.around(u.x, u.y, a.radius, t => { if (t.owner === u.owner && a.cls.includes(C.UNITS[t.type].cls)) { t.aura = this.time + 0.8; t.auraMul = a.mul; } }); } }
-  clear(u, p) { const d = Math.hypot(p.x - u.x, p.y - u.y), n = Math.ceil(d * 3); for (let i = 1; i < n; i++) if (this.w.solid[this.w.cell(u.x + (p.x - u.x) * i / n, u.y + (p.y - u.y) * i / n)]) return false; return true; }
+  clear(u, p) { const d = Math.hypot(p.x - u.x, p.y - u.y), n = Math.ceil(d * 3); for (let i = 1; i < n; i++) if (this.w.solidOf(u.owner)[this.w.cell(u.x + (p.x - u.x) * i / n, u.y + (p.y - u.y) * i / n)]) return false; return true; }
+  /* 走不到就打穿城牆：沿最短路線前進，下一步是敵方城牆就先拆那一段，拆完接著做原本的事 */
+  breach(u, c, x, y, step) {
+    if (this.peace || !this.soldier(u)) return false; const f = this.w.flowBreach(c, u.owner), R = this.eco.stats(u.owner, u.type).range, b = R > 2 ? this.ahead(u, f, R) : this.w.blocker(u, f); if (!b) return this.w.walk(u, f, x, y, step);
+    u.task = { k: 'attack', id: b.id, auto: true, breach: true, ver: this.w.version, resume: u.task, post: null }; u.stuck = 0; return true;
+  }
+  /* 遠程單位：沿路線往前看，射程內有擋路的牆就停在原地打 */
+  ahead(u, f, R) {
+    const p = { x: u.x, y: u.y, owner: u.owner }, S = this.w.size; for (let i = 0; i < R + 2; i++) { const b = this.w.blocker(p, f); if (b) return this.w.gap(u, b) <= R - 0.3 ? b : null; const x = Math.floor(p.x), y = Math.floor(p.y); let bv = f[y * S + x], bx = -1, by = 0; for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) if (this.w.inside(x + k, y + j) && f[(y + j) * S + x + k] < bv) { bv = f[(y + j) * S + x + k]; bx = x + k; by = y + j; } if (bx < 0) return null; p.x = bx + 0.5; p.y = by + 0.5; } return null;
+  }
+  go(u, f, c, x, y, step) { const w = this.w, h = w.cell(u.x, u.y); if (f[h] === W.FAR && !w.solidOf(u.owner)[h]) return this.breach(u, c, x, y, step); return w.walk(u, f, x, y, step); }
   chase(u, t, step) {
-    if (this.isB(t)) return this.w.walk(u, this.w.flowBuilding(t), t.x, t.y, step); const d = Math.hypot(t.x - u.x, t.y - u.y);
-    if (d < 3 && this.clear(u, t)) { const k = Math.min(step, d) / d, nx = u.x + (t.x - u.x) * k, ny = u.y + (t.y - u.y) * k; if (!this.w.solid[this.w.cell(nx, ny)]) { u.x = nx; u.y = ny; if (Math.abs(t.x - u.x) > 0.05) u.face = t.x > u.x ? 1 : -1; u.moving = 3; return true; } }
-    return this.w.walk(u, this.w.route(u, this.w.cell(t.x, t.y)), t.x, t.y, step);
+    if (this.isB(t)) return this.go(u, this.w.flowBuilding(t, u.owner), this.w.cell(t.x, t.y), t.x, t.y, step); const d = Math.hypot(t.x - u.x, t.y - u.y);
+    if (d < 3 && this.clear(u, t)) { const k = Math.min(step, d) / d, nx = u.x + (t.x - u.x) * k, ny = u.y + (t.y - u.y) * k; if (!this.w.solidOf(u.owner)[this.w.cell(nx, ny)]) { u.x = nx; u.y = ny; if (Math.abs(t.x - u.x) > 0.05) u.face = t.x > u.x ? 1 : -1; u.moving = 3; return true; } }
+    return this.go(u, this.w.route(u, this.w.cell(t.x, t.y)), this.w.cell(t.x, t.y), t.x, t.y, step);
   }
   actAttack(u) {
     const k = u.task, t = this.find(k.id), s = this.eco.stats(u.owner, u.type), d = C.UNITS[u.type];
     if (!t || t.hp <= 0 || !this.foe(u.owner, t.owner)) { this.nextTarget(u); return; }
+    /* 別人已經打出缺口，就不必再拆眼前這段 */
+    if (k.breach && k.ver !== this.w.version) { k.ver = this.w.version; const r = k.resume, q = r && (r.id !== undefined ? this.find(r.id) : r.k === 'patrol' ? r.ends[r.leg] : r); if (q) { const f = this.isB(q) ? this.w.flowBuilding(q, u.owner) : this.w.flowCell(q.c === undefined ? this.w.cell(q.x, q.y) : q.c, u.owner); if (f[this.w.cell(u.x, u.y)] < W.FAR) { u.task = r; u.stuck = 0; return; } } }
     if (k.auto && k.post && Math.hypot(u.x - k.post.x, u.y - k.post.y) > R.leash) { this.nextTarget(u, true); return; }
-    if (k.auto && !this.isB(t) && (this.eco.ticks + u.id) % 15 === 0) { const n = this.seek(u, s.sight); if (n && n.id !== t.id && this.dist(u, n) + 1 < this.dist(u, t)) { k.id = n.id; return; } }
+    if (k.auto && (!this.isB(t) || k.breach) && (this.eco.ticks + u.id) % 15 === 0) { const n = this.seek(u, s.sight); if (n && n.id !== t.id && (k.breach ? !this.isB(n) && this.dist(u, n) < s.range + 0.4 : this.dist(u, n) + 1 < this.dist(u, t))) { k.id = n.id; return; } }
     const g = this.dist(u, t), reach = Math.max(this.isB(t) ? 0.95 : 0, s.range), p = this.pos(t);
-    if (d.minRange && g < d.minRange) { if (k.auto) this.nextTarget(u, true); return; }
-    if (g > reach) { if (u.hold) { u.task = null; return; } if (!this.chase(u, t, s.speed * DT)) { if (k.auto) this.nextTarget(u, true); else u.task = null; } return; }
+    if (d.minRange && g < d.minRange && !k.breach) { if (k.auto) this.nextTarget(u, true); return; }
+    if (g > reach) { if (u.hold) { u.task = null; return; } if (!this.chase(u, t, s.speed * DT) && u.task === k) { if (k.auto) this.nextTarget(u, true); else u.task = null; } return; }
     if (Math.abs(p.x - u.x) > 0.05) u.face = p.x > u.x ? 1 : -1; if (u.cd > 0) { if (u.cd < 0.4 && u.pose <= 0) { u.pose = 2; u.poseF = 2; } return; }
     u.cd = s.reload; u.pose = 6; u.poseF = 3; const a = this.attackStats(u);
     if (d.hit === 'missile') { this.launch({ from: u, owner: u.owner, x: u.x, y: u.y, h: d.look.body === 'horse' ? 0.9 : 0.5, target: t, a, kind: R.weaponShot[d.look.weapon] || 'arrow', speed: d.projectile || 9, splash: d.splash || 0 }); return; }
@@ -151,17 +165,17 @@ class Combat {
   }
   actMarch(u) {
     const k = u.task, s = this.eco.stats(u.owner, u.type); if (this.soldier(u) && (this.eco.ticks + u.id) % 6 === 0) { const t = this.seek(u, s.sight); if (t) { this.engage(u, t); return; } }
-    const p = k.k === 'patrol' ? k.ends[k.leg] : k, ok = this.w.walk(u, this.w.route(u, p.c, k.lead), p.x, p.y, Math.min(s.speed, k.v || 99) * DT); if (ok && Math.hypot(u.x - p.x, u.y - p.y) > 0.15 && u.stuck < 60) return; u.stuck = 0; if (k.k === 'patrol' && ok) k.leg = 1 - k.leg; else u.task = null;
+    const p = k.k === 'patrol' ? k.ends[k.leg] : k, ok = this.go(u, this.w.route(u, p.c, k.lead), p.c, p.x, p.y, Math.min(s.speed, k.v || 99) * DT); if (u.task !== k) return; const far = Math.hypot(u.x - p.x, u.y - p.y); if (ok && far > (this.w.solidOf(u.owner)[p.c] ? 1.5 : 0.15) && u.stuck < 60) return; u.stuck = 0; if (k.k === 'patrol' && ok) k.leg = 1 - k.leg; else u.task = null;
   }
   actGarrison(u) {
     const k = u.task, b = this.w.buildings.get(k.id); if (!this.canGarrison(u, b) || this.room(b) <= 0) { u.task = null; this.emit('blocked', { owner: u.owner, reason: '那裡已經滿了' }); return; }
-    if (this.w.gap(u, b) > 0.95) { if (!this.w.walk(u, this.w.flowBuilding(b), b.x, b.y, this.eco.stats(u.owner, u.type).speed * DT)) u.task = null; return; }
+    if (this.w.gap(u, b) > 0.95) { if (!this.w.walk(u, this.w.flowBuilding(b, u.owner), b.x, b.y, this.eco.stats(u.owner, u.type).speed * DT)) u.task = null; return; }
     u.back = k.back; u.task = null; b.garrison = b.garrison || []; b.garrison.push(u); this.w.units.delete(u.id);
   }
   /* 建築：治療駐軍，並依駐紮人數多射幾支箭 */
   arrows(b) { let n = 0; for (const u of b.garrison || []) n += GR.arrows[C.UNITS[u.type].cls] || 0; return 1 + Math.min(GR.maxExtra[b.type] || 0, Math.floor(n)); }
   actBuilding(b) {
-    const d = C.BUILDINGS[b.type]; if (b.garrison) for (const u of b.garrison) u.hp = Math.min(u.maxHp, u.hp + GR.heal * DT); const mech = C.PEOPLES[this.eco.players[b.owner].people].mechanic; if (mech.id === 'stockade' && b.garrison && b.hp < b.maxHp) b.hp = Math.min(b.maxHp, b.hp + b.garrison.length * mech.repair * DT); if (!d.shoot) return; b.cd = Math.max(0, (b.cd || 0) - DT); if (b.cd > 0 || (this.eco.ticks + b.id) % 4) return;
+    const d = C.BUILDINGS[b.type]; if (b.garrison) for (const u of b.garrison) u.hp = Math.min(u.maxHp, u.hp + GR.heal * DT); const mech = C.PEOPLES[this.eco.players[b.owner].people].mechanic; if (mech.id === 'stockade' && b.garrison && b.hp < b.maxHp) b.hp = Math.min(b.maxHp, b.hp + b.garrison.length * mech.repair * DT); if (!d.shoot || this.peace) return; b.cd = Math.max(0, (b.cd || 0) - DT); if (b.cd > 0 || (this.eco.ticks + b.id) % 4) return;
     const m = this.w.center(b), T = []; this.around(m.x, m.y, d.shoot.range + b.size / 2, t => { if (this.foe(b.owner, t.owner) && this.w.gap(t, b) <= d.shoot.range) T.push(t); }); if (!T.length) return;
     T.sort((p, q) => this.w.gap(p, b) - this.w.gap(q, b) || p.id - q.id); b.cd = d.shoot.reload; const n = this.arrows(b), atk = C.resolve(this.eco.ctx(b.owner), 'building', b.type, d, 'shot', d.shoot.atk);
     for (let i = 0; i < n; i++) this.volleys.push({ wait: i * R.volleyGap, from: b, owner: b.owner, x: m.x + ((i * 7) % 5 - 2) * 0.15 * b.size, y: m.y, h: 1 + b.size * 0.3, target: T[i % Math.min(T.length, 3)], a: { cls: 'building', hit: 'missile', atk, pierce: 0, vs: {} }, kind: 'arrow', speed: R.buildingShotSpeed, splash: 0 });
@@ -169,7 +183,7 @@ class Combat {
 
   /* ----- 投射物：飛向預測落點，命中與否在落地時判定，所以走位能閃躲 ----- */
   launch(v) {
-    const t = v.target; if (!t || t.hp <= 0) return; const p = this.pos(t); let tx = p.x, ty = p.y, dur = Math.max(0.08, Math.hypot(tx - v.x, ty - v.y) / v.speed); if (!this.isB(t)) { tx += (t.vx || 0) / DT * dur; ty += (t.vy || 0) / DT * dur; dur = Math.max(0.08, Math.hypot(tx - v.x, ty - v.y) / v.speed); }
+    const t = v.target; if (!t || t.hp <= 0) return; if (v.kind === 'bullet' || v.kind === 'ball') this.effects.push({ k: 'smoke', x: v.x, y: v.y - v.h, s: v.kind === 'ball' ? 1 : 0.45, dx: Math.sign(this.pos(t).x - v.x) || 1, t: 0, life: 1.1 }); const p = this.pos(t); let tx = p.x, ty = p.y, dur = Math.max(0.08, Math.hypot(tx - v.x, ty - v.y) / v.speed); if (!this.isB(t)) { tx += (t.vx || 0) / DT * dur; ty += (t.vy || 0) / DT * dur; dur = Math.max(0.08, Math.hypot(tx - v.x, ty - v.y) / v.speed); }
     const far = Math.hypot(tx - v.x, ty - v.y); this.shots.push({ kind: v.kind, x0: v.x, y0: v.y, h0: v.h, x1: tx, y1: ty, t: 0, dur, arc: R.projectiles[v.kind].arc * Math.min(1, far / 6), target: t, from: v.from, owner: v.owner, a: v.a, splash: v.splash });
   }
   at(s, q) { return { x: s.x0 + (s.x1 - s.x0) * q, y: s.y0 + (s.y1 - s.y0) * q, h: s.h0 + (0.3 - s.h0) * q + s.arc * 4 * q * (1 - q) }; }
@@ -186,6 +200,7 @@ class Combat {
     for (const e of this.effects) {
       if (!vis(e.x, e.y)) continue; const X = a.sx(e.x), Y = a.sy(e.y), q = e.t / e.life; g.globalAlpha = Math.min(1, (1 - q) * 2);
       if (e.k === 'blood' || e.k === 'dust') { g.fillStyle = e.k === 'blood' ? '#8c2018' : '#cdb88c'; for (let i = 0; i < 5; i++) { const n = i * 1.3 + e.x * 7; g.beginPath(); g.arc(X + Math.cos(n) * q * 0.34 * z, Y + (Math.sin(n) * 0.22 + q * 0.3) * q * z, 0.035 * z, 0, 7); g.fill(); } }
+      else if (e.k === 'smoke') { if (q < 0.12) { g.fillStyle = '#ffd36b'; g.beginPath(); g.arc(X + e.dx * 0.6 * z * e.s, Y, 0.22 * z * e.s, 0, 7); g.fill(); } g.fillStyle = '#ddd8cc'; g.globalAlpha *= 0.55; for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(X + e.dx * (0.55 + i * 0.2 + q * 0.4) * z * e.s, Y - (q * 0.5 + i % 2 * 0.1) * z * e.s, (0.13 + q * 0.28) * z * e.s, 0, 7); g.fill(); } }
       else if (e.k === 'blast') { for (let i = 0; i < 12; i++) { const n = i * 0.55; g.fillStyle = i % 2 ? '#8d7a58' : '#5f5140'; g.beginPath(); g.arc(X + Math.cos(n) * q * e.s * z, Y + Math.sin(n) * q * e.s * 0.6 * z - Math.sin(q * 3.1) * 0.5 * z * (i % 3) / 2, (1 - q * 0.6) * 0.13 * z, 0, 7); g.fill(); } }
       else if (e.k === 'fallen' && e.type && W.Art.get('u_' + e.type + '_0_2', e.col)) { const s = W.Art.get('u_' + e.type + '_0_2', e.col), big = C.UNITS[e.type].look.body === 'wagon' || C.UNITS[e.type].look.body === 'frame', k = 1.2 * z, tip = Math.min(1, e.t / 0.35); g.fillStyle = '#4a120c66'; g.beginPath(); g.ellipse(X, Y, (e.horse ? 0.5 : 0.3) * z * tip, 0.17 * z * tip, 0, 0, 7); g.fill(); g.save(); g.translate(X, Y); if (e.face < 0) g.scale(-1, 1); g.rotate(-tip * (big ? 0.25 : e.horse ? 1.35 : 1.45)); g.filter = 'none'; g.drawImage(s, s.ox * k, s.oy * k, s.w * k, s.h * k); g.restore(); }
       else if (e.k === 'fallen') { g.globalAlpha *= 0.85; g.fillStyle = '#5a1a1455'; g.beginPath(); g.ellipse(X, Y, 0.3 * z, 0.14 * z, 0, 0, 7); g.fill(); g.fillStyle = e.horse ? '#6b4b30' : e.col; g.beginPath(); g.ellipse(X, Y - 0.05 * z, (e.horse ? 0.4 : 0.22) * z, 0.1 * z, 0, 0, 7); g.fill(); g.fillStyle = '#d9a77c'; g.beginPath(); g.arc(X + e.face * 0.27 * z, Y - 0.04 * z, 0.08 * z, 0, 7); g.fill(); }
@@ -195,6 +210,7 @@ class Combat {
     g.globalAlpha = 1;
     for (const s of this.shots) {
       const q = s.t / s.dur, p = this.at(s, q), n = this.at(s, Math.min(1, q + 0.04)); if (!vis(p.x, p.y)) continue; const X = a.sx(p.x), Y = a.sy(p.y - p.h); g.fillStyle = '#0004'; g.beginPath(); g.ellipse(X, a.sy(p.y), 0.09 * z, 0.045 * z, 0, 0, 7); g.fill();
+      if (s.kind === 'ball') { g.fillStyle = '#1d1c1b'; g.beginPath(); g.arc(X, Y, 0.1 * z, 0, 7); g.fill(); continue; } if (s.kind === 'bullet') { g.fillStyle = '#2a2723'; g.beginPath(); g.arc(X, Y, Math.max(1.3, 0.035 * z), 0, 7); g.fill(); continue; }
       if (s.kind === 'stone') { g.fillStyle = '#5e5a52'; g.beginPath(); g.arc(X, Y, 0.17 * z, 0, 7); g.fill(); g.fillStyle = '#918c80'; g.beginPath(); g.arc(X - 0.05 * z, Y - 0.05 * z, 0.09 * z, 0, 7); g.fill(); continue; }
       const dx = a.sx(n.x) - X, dy = a.sy(n.y - n.h) - Y, d = Math.hypot(dx, dy) || 1, L = (s.kind === 'javelin' ? 0.5 : s.kind === 'bolt' ? 0.26 : 0.38) * z, ux = dx / d, uy = dy / d; g.strokeStyle = s.kind === 'bolt' ? '#3b3f42' : '#7a5a35'; g.lineWidth = Math.max(1.2, 0.035 * z); g.beginPath(); g.moveTo(X - ux * L, Y - uy * L); g.lineTo(X, Y); g.stroke(); g.fillStyle = '#e8edf0'; g.beginPath(); g.arc(X, Y, 0.04 * z, 0, 7); g.fill();
     }
@@ -222,18 +238,18 @@ class Commander {
     const c = w.cell(x, y), b = w.buildings.get(w.buildAt[c]); if (b && (b.owner === this.me || f.ghosts.has(b.id))) return { building: b }; for (const n of w.animals.values()) if (f.at(n.x, n.y) === W.FOG.VISIBLE && Math.hypot(n.x - x, n.y - 0.3 - y) < Math.max(0.6, 18 / this.cam.z)) return { node: n }; const n = w.nodes.get(w.nodeAt[c]); return n && f.at(x, y) ? { node: n } : {};
   }
   spot(x, y) { const s = C.BUILDINGS[this.place].size; return [Math.round(x - s / 2), Math.round(y - s / 2)]; }
-  ghost() { if (!this.place || !this.cam.mouse) return null; const [x, y] = this.spot(this.cam.wx(this.cam.mouse.x), this.cam.wy(this.cam.mouse.y)); return { type: this.place, x, y, ok: this.eco.canBuild(this.me, this.place, x, y, !this.deploy).ok }; }
+  ghost() { if (!this.place) return null; if (this.place === 'wall' && this.anchor) { const m = this.cam.mouse, e = m && !this.touchy ? [Math.floor(this.cam.wx(m.x)), Math.floor(this.cam.wy(m.y))] : this.anchor; return { cells: this.eco.wallCells(...this.anchor, ...e).map(([x, y]) => [x, y, this.eco.canBuild(this.me, 'wall', x, y, false).ok]) }; } if (!this.cam.mouse) return null; const [x, y] = this.spot(this.cam.wx(this.cam.mouse.x), this.cam.wy(this.cam.mouse.y)); return { type: this.place, x, y, ok: this.eco.canBuild(this.me, this.place, x, y, !this.deploy).ok }; }
   setMode(m) { if (m && !this.units().length) return; this.place = this.deploy = null; this.mode = this.mode === m ? null : m; }
   /* 集合點：id 為建築，null 為全軍 */
   startRally(id) { const same = this.mode === 'rally' && this.rallyFor === id; this.place = this.deploy = null; this.mode = same ? null : 'rally'; this.rallyFor = id; }
   setRally(x, y) { const all = this.rallyFor === null; if (all) { const n = this.eco.setMuster(this.me, x, y); this.say(n ? '全軍集合點已設定，' + n + ' 座軍事建築都會送到這裡' : '全軍集合點已設定'); } else { this.eco.setRally(this.me, this.rallyFor, x, y); this.say('集合點已設定，新訓練的人會走到這裡'); } this.mark(x, y, '#8ec3ff'); }
-  cancel() { if (this.place || this.mode) this.place = this.mode = this.deploy = null; else this.sel.clear(); }
-  startBuild(type) { this.mode = this.deploy = null; this.place = this.place === type ? null : type; }
+  cancel() { if (this.place || this.mode) this.place = this.mode = this.deploy = this.anchor = null; else this.sel.clear(); }
+  startBuild(type) { this.mode = this.deploy = this.anchor = null; this.place = this.place === type ? null : type; }
   startDeploy(id) { const u = this.w.units.get(id); if (!u || !u.cargo) return; this.mode = null; this.deploy = id; this.place = u.cargo.type; }
   /* 手指點偏時，找最近的已知資源（約一個指頭寬） */
   nearNode(x, y) { const f = this.w.fogs[this.me]; let best = null, bd = Math.max(0.9, 30 / this.cam.z); for (const n of this.w.nodes.values()) { if (C.NODES[n.kind].animal ? f.at(n.x, n.y) !== W.FOG.VISIBLE : !f.at(n.x, n.y)) continue; const d = Math.hypot(n.x - x, n.y - (C.NODES[n.kind].animal ? 0.3 : 0) - y); if (d < bd) { bd = d; best = n; } } return best; }
   order(x, y, touch, twice) {
-    if (this.place || this.mode) { this.place = this.mode = this.deploy = null; return; } const t = this.pick(x, y), all = this.ids(), P = this.peasants(), b = this.building(), me = this.me; if (touch && P.length && !t.unit && !t.building && !t.node) t.node = this.nearNode(x, y); if (!all.length) { if (b && b.owner === me && b.progress === 1) { this.eco.setRally(me, b.id, x, y); this.mark(x, y, '#8ec3ff'); this.say('集合點已設定'); } return; }
+    if (this.place || this.mode) { this.place = this.mode = this.deploy = this.anchor = null; return; } const t = this.pick(x, y), all = this.ids(), P = this.peasants(), b = this.building(), me = this.me; if (touch && P.length && !t.unit && !t.building && !t.node) t.node = this.nearNode(x, y); if (!all.length) { if (b && b.owner === me && b.progress === 1) { this.eco.setRally(me, b.id, x, y); this.mark(x, y, '#8ec3ff'); this.say('集合點已設定'); } return; }
     const e = t.unit || t.building; if (e && this.war.foe(me, e.owner)) { this.war.attack(me, all, e.id); this.mark(x, y, '#ff6a48'); return; } this.mark(x, y, '#fff');
     if (t.node && P.length) { this.eco.gather(me, P, t.node.id); const rest = this.ids(u => u.type !== 'peasant'); if (rest.length) this.war.march(me, rest, x, y, 'amove'); return; }
     if (t.building && t.building.owner === me) { const q = t.building, go = q.progress === 1 ? this.ids(u => this.war.canGarrison(u, q) && (u.type !== 'peasant' || (q.type !== 'hall' && q.hp >= q.maxHp))) : []; if (go.length) this.war.garrison(me, go, q.id); const work = P.filter(i => !go.includes(i)); if (work.length) this.eco.assign(me, work, q.id); const rest = this.ids(u => u.type !== 'peasant' && !go.includes(u.id)); if (rest.length) this.war.move(me, rest, x, y); return; }
@@ -241,7 +257,8 @@ class Commander {
     if (P.length) this.eco.move(me, P, x, y); const A = this.ids(u => u.type !== 'peasant'); if (A.length) { this.war.march(me, A, x, y, twice ? 'move' : 'amove'); if (twice) this.say('急行：不還擊，直接過去'); }
   }
   tap(x, y, e) {
-    const me = this.me; if (this.place) { const [a, b] = this.spot(x, y); if (this.deploy) { if (this.tech.deploy(me, this.deploy, a, b)) this.place = this.deploy = null; return; } if (this.eco.build(me, this.peasants(), this.place, a, b) && !e.shift) { this.place = null; if (e.touch) this.peasants().forEach(i => this.sel.delete(i)); } return; } const t = this.pick(x, y);
+    const me = this.me; if (this.place === 'wall') { const p = [Math.floor(x), Math.floor(y)]; this.touchy = e.touch; if (!this.anchor) { this.anchor = p; this.say('再點終點，城牆會連成一線'); return; } if (this.eco.buildWall(me, this.peasants(), ...this.anchor, ...p)) { this.anchor = p; this.say('可以從這裡接著點下一段，或按「取消建造」結束'); } return; }
+    if (this.place) { const [a, b] = this.spot(x, y); if (this.deploy) { if (this.tech.deploy(me, this.deploy, a, b)) this.place = this.deploy = null; return; } if (this.eco.build(me, this.peasants(), this.place, a, b) && !e.shift) { this.place = null; if (e.touch) this.peasants().forEach(i => this.sel.delete(i)); } return; } const t = this.pick(x, y);
     if (this.mode) { const m = this.mode, L = this.ids(), q = t.unit || t.building; this.mode = null; if (m === 'rally') this.setRally(x, y); else if (m === 'amove') { if (q && this.war.foe(me, q.owner)) this.war.attack(me, L, q.id); else this.war.march(me, L, x, y, 'amove'); this.mark(x, y, '#ff6a48'); } else if (m === 'run') { this.war.march(me, L, x, y, 'move'); this.mark(x, y, '#fff'); } else if (m === 'patrol') { this.war.patrol(me, L, x, y); this.mark(x, y, '#ffd766'); } else if (m === 'garrison') { if (t.building) this.war.garrison(me, L, t.building.id); else this.say('點一座可以駐紮的建築'); } return; }
     /* 觸控沒有右鍵：已選部隊時，點地面、資源、敵人或工地就是下指令 */
     /* 點到已選的自己人：隊伍裡就當作點地面（擠在一起時才指揮得動） */
@@ -260,7 +277,7 @@ class Commander {
     this.cam.bind({ canBox: () => !this.place && !this.mode, tap: (x, y, e) => this.tap(x, y, e), order: (x, y, twice) => this.order(x, y, false, twice), box: (a, b, c, d, s) => { if (!this.place && !this.mode) this.box(a, b, c, d, s); } });
     root.addEventListener('keydown', e => {
       if (this.dead || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName || '')) return; const d = /^(?:Digit|Numpad)([1-9])$/.exec(e.code || ''); if (d) { e.preventDefault(); if (e.ctrlKey || e.metaKey || e.shiftKey) this.saveGroup(+d[1]); else this.callGroup(+d[1]); return; } if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key === 'Escape') { if (this.place || this.mode) this.place = this.mode = this.deploy = null; else this.sel.clear(); return; } const k = (e.code || '').startsWith('Key') ? e.code.slice(3).toLowerCase() : e.key.toLowerCase(); if ('asphgm'.includes(k) && k.length === 1) { e.preventDefault(); this.command(k); }
+      if (e.key === 'Escape') { if (this.place || this.mode) this.place = this.mode = this.deploy = this.anchor = null; else this.sel.clear(); return; } const k = (e.code || '').startsWith('Key') ? e.code.slice(3).toLowerCase() : e.key.toLowerCase(); if ('asphgm'.includes(k) && k.length === 1) { e.preventDefault(); this.command(k); }
     });
   }
   flag(g, a, x, y, big) { const z = Math.max(26, a.z) * (big ? 1.15 : 0.95), X = a.sx(x), Y = a.sy(y); g.save(); g.globalAlpha = 1; g.fillStyle = '#0006'; g.beginPath(); g.ellipse(X, Y, z * 0.2, z * 0.09, 0, 0, 7); g.fill(); g.strokeStyle = '#3a2a1a'; g.lineWidth = Math.max(2.5, z * 0.07); g.beginPath(); g.moveTo(X, Y); g.lineTo(X, Y - z); g.stroke(); g.fillStyle = big ? '#ffd766' : '#8ec3ff'; g.strokeStyle = '#1b2a38'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(X, Y - z); g.lineTo(X + z * 0.62, Y - z * 0.8); g.lineTo(X, Y - z * 0.56); g.closePath(); g.fill(); g.stroke(); g.restore(); }

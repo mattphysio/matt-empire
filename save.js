@@ -16,7 +16,7 @@ function snapshot(g) {
   const w = g.world, e = g.eco;
   return {
     format: FORMAT, version: C.VERSION, opt: g.opt, saved: Date.now(), camera: { x: g.camera.x, y: g.camera.y, z: g.camera.z }, groups: g.commander.groups, stats: g.stats,
-    world: { rng: w.rng, beat: w.beat, nextId: w.nextId, nodes: [...w.nodes.values()].map(clean), units: [...w.units.values()].map(clean), buildings: [...w.buildings.values()], fogs: w.fogs.map(f => ({ state: pack(f.state), memory: pack(f.memory), ghosts: [...f.ghosts.values()].map(b => ({ id: b.id, type: b.type, owner: b.owner, x: b.x, y: b.y, size: b.size, progress: b.progress, hp: b.hp, maxHp: b.maxHp })) })) },
+    world: { rng: w.rng, beat: w.beat, nextId: w.nextId, nodes: [...w.nodes.values()].map(clean), units: [...w.units.values()].map(clean), buildings: [...w.buildings.values()], fogs: w.fogs.map(f => ({ state: pack(f.state), memory: pack(f.memory), ghosts: [...f.ghosts.values()].map(b => ({ id: b.id, type: b.type, owner: b.owner, x: b.x, y: b.y, size: b.size, era: b.era, strong: b.strong, progress: b.progress, hp: b.hp, maxHp: b.maxHp })) })) },
     eco: { time: e.time, ticks: e.ticks, players: e.players.map(p => { const c = Object.assign({}, p); delete c.cache; delete c.rates; delete c.bcache; return c; }) },
     war: { time: g.war.time, dead: g.war.dead },
     ai: g.rivals.map(a => { const o = {}; for (const k of AI_KEYS) if (a[k] !== undefined) o[k] = a[k]; o.seen = [...a.seen]; o.badSpots = [...a.badSpots]; o.goal = { name: a.goal.name, reserve: a.goal.reserve }; o.push = a.push ? Object.assign({}, a.push, { ids: [...a.push.ids] }) : null; return o; })

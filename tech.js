@@ -29,7 +29,7 @@ class TechTree {
   /* ================= 階段演進 ================= */
   /* 到達時期就自動完成的科技 */
   grantFree(o, quiet) { const p = this.eco.players[o]; let n = 0; for (const t of C.PEOPLES[p.people].freeTechs || []) if (this.atLeast(o, C.TECHS[t].stage) && !p.techs.includes(t)) { p.techs.push(t); n++; if (!quiet) this.emit('researched', { owner: o, id: t }); } return n; }
-  nextStage(o) { return ORDER[ORDER.indexOf(this.eco.players[o].stage) + 1] || null; }
+  nextStage(o) { const i = ORDER.indexOf(this.eco.players[o].stage) + 1; return i > this.eco.cap ? null : ORDER[i] || null; }
   /* 目前階段開放、且算入條件的完工建築數 */
   stageProgress(o) { const s = this.eco.players[o].stage; return this.owned(o).filter(b => C.BUILDINGS[b.type].stage === s && !C.RULES.stageIgnore.includes(b.type)).length; }
   stageInfo(o) {
@@ -75,13 +75,13 @@ class TechTree {
   /* 某座建築目前能做的事；已完成的科技不再列出 */
   options(o, buildingId) {
     const b = this.w.buildings.get(buildingId), out = []; if (!b || b.owner !== o || b.progress < 1) return out;
-    for (const id in C.UNITS) if (C.UNITS[id].at === b.type && this.allowsUnit(o, id)) out.push(this.unitInfo(o, id));
+    for (const id in C.UNITS) if (C.UNITS[id].at === b.type && this.allowsUnit(o, id) && ORDER.indexOf(C.UNITS[id].stage) <= this.eco.cap) out.push(this.unitInfo(o, id));
     if (b.type === 'hall') { const s = this.stageInfo(o); if (s) out.push(s); }
-    for (const id in C.TECHS) if (C.TECHS[id].at === b.type && this.allowsTech(o, id) && !this.eco.players[o].techs.includes(id)) out.push(this.techInfo(o, id));
+    for (const id in C.TECHS) if (C.TECHS[id].at === b.type && this.allowsTech(o, id) && !this.eco.players[o].techs.includes(id) && ORDER.indexOf(C.TECHS[id].stage) <= this.eco.cap) out.push(this.techInfo(o, id));
     return out;
   }
   buildList(o) {
-    return Object.keys(C.BUILDINGS).filter(k => k !== 'hall' || this.atLeast(o, 'city')).map(id => { const d = C.BUILDINGS[id], cost = C.costOf(this.eco.ctx(o), 'building', id), miss = (d.needs || []).find(n => !this.owned(o, n).length), why = !this.atLeast(o, d.stage) ? '需要「' + C.STAGES[d.stage].name + '」階段' : miss ? '需先蓋好' + C.BUILDINGS[miss].name : !this.eco.afford(o, cost) ? '資源不足' : ''; return { kind: 'building', id, name: d.name, desc: d.desc, cost, ok: !why, why }; });
+    return Object.keys(C.BUILDINGS).filter(k => (k !== 'hall' || this.atLeast(o, 'city')) && ORDER.indexOf(C.BUILDINGS[k].stage) <= this.eco.cap).map(id => { const d = C.BUILDINGS[id], cost = C.costOf(this.eco.ctx(o), 'building', id), miss = (d.needs || []).find(n => !this.owned(o, n).length), why = !this.atLeast(o, d.stage) ? '需要「' + C.STAGES[d.stage].name + '」階段' : miss ? '需先蓋好' + C.BUILDINGS[miss].name : !this.eco.afford(o, cost) ? '資源不足' : ''; return { kind: 'building', id, name: d.name, desc: d.desc, cost, ok: !why, why }; });
   }
   /* 依選項類型執行 */
   run(o, buildingId, item) { return item.kind === 'unit' ? (item.ok ? this.eco.train(o, buildingId, item.id) : this.fail(o, item.why)) : item.kind === 'stage' ? this.advance(o, buildingId) : this.research(o, buildingId, item.id); }
