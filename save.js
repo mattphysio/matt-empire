@@ -16,7 +16,7 @@ function snapshot(g) {
   const w = g.world, e = g.eco;
   return {
     format: FORMAT, version: C.VERSION, opt: g.opt, saved: Date.now(), camera: { x: g.camera.x, y: g.camera.y, z: g.camera.z }, groups: g.commander.groups, stats: g.stats,
-    world: { rng: w.rng, nextId: w.nextId, nodes: [...w.nodes.values()].map(clean), units: [...w.units.values()].map(clean), buildings: [...w.buildings.values()], fogs: w.fogs.map(f => ({ state: pack(f.state), memory: pack(f.memory), ghosts: [...f.ghosts.values()].map(b => ({ id: b.id, type: b.type, owner: b.owner, x: b.x, y: b.y, size: b.size, progress: b.progress, hp: b.hp, maxHp: b.maxHp })) })) },
+    world: { rng: w.rng, beat: w.beat, nextId: w.nextId, nodes: [...w.nodes.values()].map(clean), units: [...w.units.values()].map(clean), buildings: [...w.buildings.values()], fogs: w.fogs.map(f => ({ state: pack(f.state), memory: pack(f.memory), ghosts: [...f.ghosts.values()].map(b => ({ id: b.id, type: b.type, owner: b.owner, x: b.x, y: b.y, size: b.size, progress: b.progress, hp: b.hp, maxHp: b.maxHp })) })) },
     eco: { time: e.time, ticks: e.ticks, players: e.players.map(p => { const c = Object.assign({}, p); delete c.cache; delete c.rates; delete c.bcache; return c; }) },
     war: { time: g.war.time, dead: g.war.dead },
     ai: g.rivals.map(a => { const o = {}; for (const k of AI_KEYS) if (a[k] !== undefined) o[k] = a[k]; o.seen = [...a.seen]; o.badSpots = [...a.badSpots]; o.goal = { name: a.goal.name, reserve: a.goal.reserve }; o.push = a.push ? Object.assign({}, a.push, { ids: [...a.push.ids] }) : null; return o; })
@@ -24,9 +24,9 @@ function snapshot(g) {
 }
 /* 把資料套回一局剛建立好的遊戲 */
 function restore(g, d) {
-  const w = g.world, e = g.eco; w.rng = d.world.rng; w.nextId = d.world.nextId;
-  w.nodes.clear(); w.units.clear(); w.buildings.clear(); w.nodeAt.fill(0); w.buildAt.fill(0);
-  for (const n of d.world.nodes) { w.nodes.set(n.id, n); if (!C.NODES[n.kind].animal) w.nodeAt[w.cell(n.x, n.y)] = n.id; }
+  const w = g.world, e = g.eco; w.rng = d.world.rng; w.beat = d.world.beat || 0; w.nextId = d.world.nextId;
+  w.nodes.clear(); w.animals.clear(); w.kindAt.fill(0); w.units.clear(); w.buildings.clear(); w.nodeAt.fill(0); w.buildAt.fill(0);
+  for (const n of d.world.nodes) { w.nodes.set(n.id, n); if (C.NODES[n.kind].animal) w.animals.set(n.id, n); else { const c = w.cell(n.x, n.y); w.nodeAt[c] = n.id; w.kindAt[c] = root.WORLD.KINDS.indexOf(n.kind) + 1; } }
   for (const u of d.world.units) w.units.set(u.id, u); for (const b of d.world.buildings) { w.buildings.set(b.id, b); for (const c of w.cellsOf(b)) w.buildAt[c] = b.id; }
   for (let c = 0; c < w.n; c++) w.refresh(c); w.touch(); d.world.fogs.forEach((f, i) => { unpack(f.state, w.fogs[i].state); unpack(f.memory, w.fogs[i].memory); w.fogs[i].ghosts = new Map(f.ghosts.map(b => [b.id, b])); });
   e.time = d.eco.time; e.ticks = d.eco.ticks; d.eco.players.forEach((p, i) => { const q = e.players[i]; for (const k of Object.keys(q)) delete q[k]; Object.assign(q, p); }); e.countPop();

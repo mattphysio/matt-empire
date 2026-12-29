@@ -375,7 +375,8 @@ const RULES = {
   palette: {
     self: [['藍', '#2f6fc0']],
     ally: [['綠', '#3f9a4a'], ['青', '#1f9e98'], ['天藍', '#7dbde8'], ['黃綠', '#9cc04a'], ['白', '#d6d9d6'], ['墨綠', '#2f5f45'], ['灰藍', '#7488a0']],
-    foe:  [['紅', '#c4342b'], ['橙', '#e07b2a'], ['黃', '#dcae22'], ['桃紅', '#cf3f86'], ['暗紅', '#7a2028'], ['粉', '#eb9a90'], ['棕', '#8a5630']],
+    foe:  [['紅', '#c4342b'], ['橙', '#e07b2a'], ['黃', '#dcae22'], ['桃紅', '#cf3f86'], ['暗紅', '#7a2028'], ['粉', '#eb9a90'], ['棕', '#8a5630'], ['紫', '#7d4bb0']],
+    families: [['紅', '暗紅', '粉'], ['橙', '黃', '棕'], ['桃紅', '紫']],   // 有好幾個敵對陣營時，同陣營用相近的顏色
     mark: { self: '#5aa2f0', ally: '#63d071', foe: '#ff4a38' }
   },
   /* 限時（秒，0＝不限）；時間到比每隊平均分數 */
@@ -476,7 +477,15 @@ function validate() {
 const freeze = o => { if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); Object.values(o).forEach(freeze); } return o; };
 const CONFIG = freeze({ VERSION, RESOURCES, NODES, STAGE_ORDER, STAGES, COMBAT, CLASSES, BONUS, UNITS, VETERAN, BUILDINGS, TECHS, PEOPLES, RULES, modifiersOf, costOf, timeOf, gatherRate, unitStats, buildingStats, damage, canTrain, canResearch, resolve, validate });
 /* 目前這一局每位玩家的顏色；teams[0] 是自己 */
-const PALETTE = { colors: [], names: [], kind: [], assign(teams) { let a = 0, f = 0; teams.forEach((t, i) => { const k = i === 0 ? 'self' : t === teams[0] ? 'ally' : 'foe', p = RULES.palette[k][k === 'self' ? 0 : k === 'ally' ? a++ : f++]; this.kind[i] = k; this.names[i] = p[0]; this.colors[i] = p[1]; }); }, mark(o) { return RULES.palette.mark[this.kind[o]]; } };
+const PALETTE = {
+  colors: [], names: [], kind: [], side: [],
+  assign(teams) {
+    const size = t => teams.filter(q => q === t).length, foes = [...new Set(teams)].filter(t => t !== teams[0]), many = foes.length > 1 && foes.some(t => size(t) > 1), used = new Set(); let a = 0;
+    const next = t => { const F = RULES.palette.foe, L = many ? RULES.palette.families[foes.indexOf(t) % 3] : []; const n = L.find(n => !used.has(n)); const q = F.find(p => p[0] === n) || F.find(p => !used.has(p[0])) || F[0]; used.add(q[0]); return q; };
+    teams.forEach((t, i) => { const k = i === 0 ? 'self' : t === teams[0] ? 'ally' : 'foe', p = k === 'self' ? RULES.palette.self[0] : k === 'ally' ? RULES.palette.ally[a++] : next(t); this.kind[i] = k; this.names[i] = p[0]; this.colors[i] = p[1]; this.side[i] = k === 'foe' && many && size(t) > 1 && t < 4 ? '乙丙丁'[t - 1] : ''; });
+  },
+  mark(o) { return RULES.palette.mark[this.kind[o]]; }
+};
 PALETTE.assign([0, 1, 1, 1, 1, 1, 1, 1]);
 root.PALETTE = PALETTE; root.CONFIG = CONFIG;
 if (typeof module !== 'undefined' && module.exports) module.exports = CONFIG;

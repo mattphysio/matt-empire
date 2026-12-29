@@ -47,6 +47,8 @@ class World {
     this.nodeAt = new Int32Array(this.n);           // 固定資源的 id
     this.buildAt = new Int32Array(this.n);          // 建築的 id
     this.solid = new Uint8Array(this.n);
+    this.kindAt = new Uint8Array(this.n);           // 固定資源的種類編號，0＝沒有
+    this.animals = new Map();                       // 只有動物，省得每次掃過所有樹木
     this.nodes = new Map(); this.units = new Map(); this.buildings = new Map(); this.starts = [];
   }
   random() { let t = this.rng = (this.rng + 0x6D2B79F5) | 0; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }
@@ -122,10 +124,10 @@ class World {
   /* ----- 物件 ----- */
   addNode(kind, x, y) {
     const d = C.NODES[kind], n = { id: this.nextId++, kind, x: Math.floor(x) + 0.5, y: Math.floor(y) + 0.5, amount: d.amount, max: d.amount };
-    if (d.animal) Object.assign(n, { alive: true, hp: d.animal.hp, face: 1, calm: 0, run: 0, tx: n.x, ty: n.y }); else { const c = this.cell(x, y); this.nodeAt[c] = n.id; this.refresh(c); }
+    if (d.animal) Object.assign(n, { alive: true, hp: d.animal.hp, face: 1, calm: 0, run: 0, tx: n.x, ty: n.y }), this.animals.set(n.id, n); else { const c = this.cell(x, y); this.nodeAt[c] = n.id; this.kindAt[c] = KINDS.indexOf(kind) + 1; this.refresh(c); }
     this.nodes.set(n.id, n); return n;
   }
-  removeNode(n) { this.nodes.delete(n.id); if (!C.NODES[n.kind].animal) { const c = this.cell(n.x, n.y); this.nodeAt[c] = 0; this.refresh(c); this.touch(); } }
+  removeNode(n) { this.nodes.delete(n.id); this.animals.delete(n.id); if (!C.NODES[n.kind].animal) { const c = this.cell(n.x, n.y); this.nodeAt[c] = this.kindAt[c] = 0; this.refresh(c); this.touch(); } }
   addBuilding(type, owner, x, y, done) {
     const d = C.BUILDINGS[type], b = { id: this.nextId++, type, owner, x, y, size: d.size, progress: done ? 1 : 0, hp: 1, maxHp: 1, queue: [] };
     this.buildings.set(b.id, b); for (const c of this.cellsOf(b)) { this.buildAt[c] = b.id; this.refresh(c); } this.touch(); return b;
@@ -138,28 +140,36 @@ class World {
   gap(p, b) { const dx = Math.max(b.x - p.x, 0, p.x - b.x - b.size), dy = Math.max(b.y - p.y, 0, p.y - b.y - b.size); return Math.hypot(dx, dy); }
 
   /* ----- 尋路：以目標為起點的距離場，同目標的單位共用 ----- */
-  flow(key, seeds) {
+  /* limit：只算到這個距離為止（10＝一格），近距離追擊和採集用，省下整張地圖的運算 */
+  flow(key, seeds, limit) {
     const hit = this.fields.get(key); if (hit) return hit;
-    const f = new Uint16Array(this.n).fill(FAR), S = this.size, buckets = Array.from({ length: 15 }, () => []); let left = 0;
-    for (const s of seeds) { f[s] = 0; buckets[0].push(s); left++; }
+    const f = new Uint16Array(this.n).fill(FAR), S = this.size, solid = this.solid, Q = this.buckets || (this.buckets = Array.from({ length: 15 }, () => [])), top = limit || FAR - 20; let left = seeds.length;
+    for (let i = 0; i < 15; i++) Q[i].length = 0; for (const s of seeds) { f[s] = 0; Q[0].push(s); }
     for (let d = 0; left > 0; d++) {
-      const q = buckets[d % 15];
+      const q = Q[d % 15];
       while (q.length) {
-        const c = q.pop(); left--; if (f[c] !== d) continue;
-        const x = c % S, y = (c / S) | 0;
-        for (let k = 0; k < 8; k++) {
-          const a = x + DX[k], b = y + DY[k]; if (!this.inside(a, b)) continue;
-          const n = b * S + a; if (this.solid[n]) continue;
-          if (k > 3 && !this.solid[c] && (this.solid[y * S + a] || this.solid[b * S + x])) continue;
-          const v = d + (k > 3 ? 14 : 10); if (v < f[n]) { f[n] = v; buckets[v % 15].push(n); left++; }
-        }
+        const c = q.pop(); left--; if (f[c] !== d || d > top) continue;
+        const x = c % S, L = x > 0, R = x < S - 1, U = c >= S, D = c < this.n - S, free = !solid[c], a = d + 10, b = d + 14; let n;
+        const l = L && !solid[c - 1], r = R && !solid[c + 1], u = U && !solid[c - S], w = D && !solid[c + S];
+        if (l && a < f[n = c - 1]) { f[n] = a; Q[a % 15].push(n); left++; } if (r && a < f[n = c + 1]) { f[n] = a; Q[a % 15].push(n); left++; }
+        if (u && a < f[n = c - S]) { f[n] = a; Q[a % 15].push(n); left++; } if (w && a < f[n = c + S]) { f[n] = a; Q[a % 15].push(n); left++; }
+        if (L && U && (!free || (l && u)) && !solid[n = c - S - 1] && b < f[n]) { f[n] = b; Q[b % 15].push(n); left++; } if (R && U && (!free || (r && u)) && !solid[n = c - S + 1] && b < f[n]) { f[n] = b; Q[b % 15].push(n); left++; }
+        if (L && D && (!free || (l && w)) && !solid[n = c + S - 1] && b < f[n]) { f[n] = b; Q[b % 15].push(n); left++; } if (R && D && (!free || (r && w)) && !solid[n = c + S + 1] && b < f[n]) { f[n] = b; Q[b % 15].push(n); left++; }
       }
     }
-    if (this.fields.size > 160) this.fields.delete(this.fields.keys().next().value);
+    if (this.fields.size > 260) this.fields.delete(this.fields.keys().next().value);
     this.fields.set(key, f); return f;
   }
   flowCell(c) { return this.flow('c' + c, [c]); }
+  flowNear(c, limit = 130) { return this.fields.get('c' + c) || this.flow('n' + limit + ':' + c, [c], limit); }
   flowBuilding(b) { return this.flow('b' + b.id, this.cellsOf(b)); }
+  /* 走向格子 c：夠近就只算附近；遠的話整隊共用帶頭格子 lead 的路線 */
+  route(u, c, lead) {
+    const S = this.size, x = Math.floor(u.x), y = Math.floor(u.y), here = y * S + x, dx = Math.abs(x - c % S), dy = Math.abs(y - (c / S | 0));
+    if (dx < 9 && dy < 9) { const f = this.flowNear(c); if (f[here] < FAR || (this.solid[here] && [here - 1, here + 1, here - S, here + S].some(n => f[n] < FAR))) return f; }
+    if (lead !== undefined && lead !== c) { const f = this.flowCell(lead); if (f[here] > 60 && f[here] < FAR) return f; }
+    return this.flowCell(c);
+  }
   /* 往目標走一步；回傳 false 代表走不到 */
   walk(u, f, gx, gy, step) {
     const S = this.size, x = Math.floor(u.x), y = Math.floor(u.y), c = y * S + x; let tx = gx, ty = gy;
@@ -185,11 +195,11 @@ class World {
     return null;
   }
   tickAnimals(dt) {
-    const people = [...this.units.values()];
-    for (const n of this.nodes.values()) {
+    let people = null; this.beat = (this.beat || 0) + 1;
+    for (const n of this.animals.values()) {
       const a = C.NODES[n.kind].animal; if (!a || !n.alive) continue;
       n.calm -= dt; n.run -= dt;
-      if (a.flee && n.run <= 0 && n.calm <= 0) { const u = people.find(p => Math.hypot(p.x - n.x, p.y - n.y) < a.flee); if (u) { const d = Math.hypot(n.x - u.x, n.y - u.y) || 1; n.tx = n.x + (n.x - u.x) / d * 3; n.ty = n.y + (n.y - u.y) / d * 3; n.run = 1.3; n.calm = 5; } }
+      if (a.flee && n.run <= 0 && n.calm <= 0 && (this.beat + n.id) % 5 === 0) { if (!people) people = [...this.units.values()]; const u = people.find(p => Math.hypot(p.x - n.x, p.y - n.y) < a.flee); if (u) { const d = Math.hypot(n.x - u.x, n.y - u.y) || 1; n.tx = n.x + (n.x - u.x) / d * 3; n.ty = n.y + (n.y - u.y) / d * 3; n.run = 1.3; n.calm = 5; } }
       if (n.run <= 0 && this.random() < dt * 0.22) { const h = n.home || [n.x, n.y]; n.tx = h[0] + (this.random() - 0.5) * 5; n.ty = h[1] + (this.random() - 0.5) * 5; }
       const dx = n.tx - n.x, dy = n.ty - n.y, d = Math.hypot(dx, dy); if (d < 0.1) continue;
       const v = Math.min(d, (n.run > 0 ? a.speed : 0.35) * dt) / d, nx = n.x + dx * v, ny = n.y + dy * v;
@@ -213,7 +223,7 @@ class Fog {
     for (const u of w.units.values()) if (us(u.owner)) look(u.x, u.y, C.UNITS[u.type].sight);
     for (const b of w.buildings.values()) if (us(b.owner)) { const m = w.center(b); look(m.x, m.y, b.progress < 1 ? b.size / 2 + 1.5 : C.BUILDINGS[b.type].sight + b.size / 2); }
     /* 看得到的格子才更新記憶：樹被別人砍掉，沒去看就不會知道 */
-    for (let c = 0; c < w.n; c++) if (st[c] === FOG.VISIBLE) { const n = w.nodeAt[c] && w.nodes.get(w.nodeAt[c]); this.memory[c] = n ? KINDS.indexOf(n.kind) + 1 : 0; }
+    for (let c = 0; c < w.n; c++) if (st[c] === FOG.VISIBLE) this.memory[c] = w.kindAt[c]; this.version = (this.version || 0) + 1;
     for (const b of w.buildings.values()) if (b.owner !== this.player && w.cellsOf(b).some(c => st[c] === FOG.VISIBLE)) this.ghosts.set(b.id, { id: b.id, type: b.type, owner: b.owner, x: b.x, y: b.y, size: b.size, progress: b.progress, hp: b.hp, maxHp: b.maxHp });
     for (const g of [...this.ghosts.values()]) if (!w.buildings.has(g.id) && w.cellsOf(g).some(c => st[c] === FOG.VISIBLE)) this.ghosts.delete(g.id);
   }
@@ -239,7 +249,7 @@ class Camera {
     for (const n of ['touchstart', 'touchmove']) cv.addEventListener(n, e => e.preventDefault(), { passive: false });
     const still = () => { clearTimeout(this.press); this.press = 0; };
     cv.addEventListener('pointerdown', e => {
-      const p = pos(e), touch = e.pointerType === 'touch', gliding = !!this.fling; this.fling = null; still(); cv.setPointerCapture(e.pointerId); this.pts.set(e.pointerId, p);
+      const p = pos(e), touch = e.pointerType === 'touch', gliding = !!this.fling && Math.hypot(this.fling.x, this.fling.y) > 200; this.fling = null; still(); cv.setPointerCapture(e.pointerId); this.pts.set(e.pointerId, p);
       if (this.pts.size === 2) { const [a, b] = [...this.pts.values()]; this.box = null; this.drag = { pinch: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 }; return; } if (this.pts.size > 2) return;
       const d = this.drag = { x: p.x, y: p.y, cx: this.x, cy: this.y, moved: false, halt: gliding, touch, button: e.button, shift: e.shiftKey, box: e.button === 0 && (e.shiftKey || this.mode === 'box'), vx: 0, vy: 0, lx: p.x, ly: p.y, t: performance.now() };
       /* 長按再拖＝框選，不必切換模式 */
@@ -258,9 +268,10 @@ class Camera {
       if (!this.pts.delete(e.pointerId)) return; still(); cv.style.cursor = ''; const d = this.drag, p = pos(e);
       if (!d || d.pinch) { const q = [...this.pts.values()][0]; this.drag = q ? { x: q.x, y: q.y, cx: this.x, cy: this.y, moved: true, touch: true, vx: 0, vy: 0, lx: q.x, ly: q.y, t: performance.now() } : null; return; }   // 放開一指後，另一指可以接著拖
       this.drag = null; if (e.type === 'pointercancel') { this.box = null; return; }
+      if (d.held && !d.moved) this.box = null;   // 按得久一點但沒有拖，仍然算點擊
       if (this.box) { const b = this.box; this.box = null; on.box(this.wx(b.x0), this.wy(b.y0), this.wx(b.x1), this.wy(b.y1), d.shift); if (d.touch && !d.held) this.mode = 'pan'; }
       else if (d.moved) { if (d.touch && performance.now() - d.t < 90 && Math.hypot(d.vx, d.vy) > 0.15) this.fling = { x: d.vx * 1000, y: d.vy * 1000 }; }
-      else if (!d.halt) { if (d.button === 2) on.order(this.wx(p.x), this.wy(p.y)); else if (d.button === 0) { const now = performance.now(), dbl = now - last < 350 && Math.hypot(p.x - lx, p.y - ly) < 24; last = now; lx = p.x; ly = p.y; on.tap(this.wx(p.x), this.wy(p.y), { shift: d.shift, double: dbl, touch: d.touch }); } }
+      else if (!d.halt) { if (d.button === 2) { const now = performance.now(), dbl = now - (this.lastOrder || -1e9) < 350; this.lastOrder = now; on.order(this.wx(p.x), this.wy(p.y), dbl); } else if (d.button === 0) { const now = performance.now(), dbl = now - last < 350 && Math.hypot(p.x - lx, p.y - ly) < 24; last = now; lx = p.x; ly = p.y; on.tap(this.wx(p.x), this.wy(p.y), { shift: d.shift, double: dbl, touch: d.touch }); } }
     };
     cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
     cv.addEventListener('wheel', e => { e.preventDefault(); const p = pos(e), now = performance.now();
@@ -417,12 +428,12 @@ blit(s, x, y, flip, k = 1, dy = 0) { const g = this.g, a = this.cam, z = a.z * k
   float(x, y, text) { this.floaters.push({ x, y, text, t: 0 }); }
   /* view = { selected:Set, ghost:{type,x,y,ok}, econ, dt } */
   draw(view) {
-    const cv = this.cv, dpr = Math.min(2, root.devicePixelRatio || 1), W = cv.clientWidth, H = cv.clientHeight; if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    const cv = this.cv, dpr = Math.min(this.sharp || 2, root.devicePixelRatio || 1), W = cv.clientWidth, H = cv.clientHeight; if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
     const g = this.g = cv.getContext('2d'), a = this.cam, z = a.z, w = this.w, S = w.size, f = w.fogs[this.player], t = performance.now() / 1000, list = [];
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.drawImage(this.ground, a.sx(0), a.sy(0), S * z, S * z);
     const x0 = Math.max(0, Math.floor(a.wx(0)) - 1), x1 = Math.min(S - 1, Math.ceil(a.wx(W)) + 1), y0 = Math.max(0, Math.floor(a.wy(0)) - 1), y1 = Math.min(S - 1, Math.ceil(a.wy(H)) + 3);
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const c = y * S + x, m = f.state[c] && f.memory[c], dc = this.decor.get(c); if (dc !== undefined && !m && f.state[c] && !w.solid[c]) { const s = Art.get('d_' + dc); if (s) this.blit(s, x + 0.2 + pick(x, y, 7) * 0.1, y + 0.2 + pick(y, x, 7) * 0.1); } if (m) { const v = (Math.imul(c, 2654435761) >>> 0) % 97; list.push({ y: y + 0.78, d: () => this.blit(this.node(KINDS[m - 1], v), x + 0.5 + (v % 7 - 3) * 0.04, y + 0.70 + (v % 5) * 0.03, false, KINDS[m - 1] === 'forest' ? 0.92 + (v % 9) * 0.03 : 1) }); } }
-    for (const n of w.nodes.values()) if (C.NODES[n.kind].animal && f.at(n.x, n.y) === FOG.VISIBLE) list.push({ y: n.y, d: () => { const h = this.heading('n' + n.id, n.x, n.y, null, n.face), mv = n.alive && (Math.abs(h.x - (h.px || 0)) + Math.abs(h.y - (h.py || 0)) > 0.002); if (mv) h.still = 0; else h.still = (h.still || 0) + 1; h.px = n.x; h.py = n.y; const s = Art.get('a_' + n.kind + '_' + (!n.alive ? 5 : h.still < 6 ? 1 + Math.floor(t * 7) % 4 : 0) + '_' + (n.alive ? h.d : 2)); if (s) { this.shadow(n.x, n.y, 0.3); this.blit(s, n.x, n.y, h.flip, 1.15); } else this.blit(this.animal(n), n.x, n.y, n.face < 0); } });
+    for (const n of w.animals.values()) if (f.at(n.x, n.y) === FOG.VISIBLE) list.push({ y: n.y, d: () => { const h = this.heading('n' + n.id, n.x, n.y, null, n.face), mv = n.alive && (Math.abs(h.x - (h.px || 0)) + Math.abs(h.y - (h.py || 0)) > 0.002); if (mv) h.still = 0; else h.still = (h.still || 0) + 1; h.px = n.x; h.py = n.y; const s = Art.get('a_' + n.kind + '_' + (!n.alive ? 5 : h.still < 6 ? 1 + Math.floor(t * 7) % 4 : 0) + '_' + (n.alive ? h.d : 2)); if (s) { this.shadow(n.x, n.y, 0.3); this.blit(s, n.x, n.y, h.flip, 1.15); } else this.blit(this.animal(n), n.x, n.y, n.face < 0); } });
     const house = (b, old) => list.push({ y: C.BUILDINGS[b.type].walkable ? b.y : b.y + b.size - 0.15, d: () => {
       const X = a.sx(b.x), Y = a.sy(b.y), q = b.size * z, sel = view.selected.has(b.id);
       if (sel) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.strokeRect(X + 1, Y + 1, q - 2, q - 2); }
@@ -453,16 +464,17 @@ blit(s, x, y, flip, k = 1, dy = 0) { const g = this.g, a = this.cam, z = a.z * k
     const g = this.g, a = this.cam, z = a.z; g.textAlign = 'center'; g.textBaseline = 'middle';
     for (const b of f.ghosts.values()) {
       const live = this.w.buildings.get(b.id) || b, foe = root.PALETTE.kind[b.owner] === 'foe', X = a.sx(b.x + b.size / 2), Y = a.sy(b.y + b.size) + 2; if (b.type === 'field' || X < -80 || X > W + 80 || Y < -20 || Y > H + 30 || (z < 22 && b.type !== 'hall')) continue;
-      const text = (foe ? '敵' : '友') + (live.type === 'hall' ? '・' + C.PEOPLES[this.w.players[b.owner].people].name : ''), s = Math.max(11, Math.min(15, z * 0.3)); g.font = '700 ' + s + 'px system-ui, "PingFang TC", "Noto Sans TC", sans-serif'; const w = g.measureText(text).width + s * 0.9, h = s * 1.55;
+      const text = (foe ? '敵' + root.PALETTE.side[b.owner] : '友') + (live.type === 'hall' ? '・' + C.PEOPLES[this.w.players[b.owner].people].name : ''), s = Math.max(11, Math.min(15, z * 0.3)); g.font = '700 ' + s + 'px system-ui, "PingFang TC", "Noto Sans TC", sans-serif'; const w = g.measureText(text).width + s * 0.9, h = s * 1.55;
       g.fillStyle = foe ? '#b3261ee6' : '#23793be6'; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); if (g.roundRect) g.roundRect(X - w / 2, Y - h / 2, w, h, foe ? 2 : h / 2); else g.rect(X - w / 2, Y - h / 2, w, h); g.fill(); g.stroke(); g.fillStyle = '#fff'; g.fillText(text, X, Y + s * 0.06);
     } g.textBaseline = 'alphabetic';
   }
   paintFog(f) {
+    if (this.fogV === f.version && f.version !== undefined) return; this.fogV = f.version;
     const S = this.w.size, W = S + 2, g = this.fogC.getContext('2d'), im = this.fogI || (this.fogI = g.createImageData(W, W)), d = im.data;
     for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) { const s = i && j && i <= S && j <= S ? f.state[(j - 1) * S + i - 1] : 0; d[(j * W + i) * 4 + 3] = s === FOG.VISIBLE ? 0 : s === FOG.SEEN ? 125 : 255; } g.putImageData(im, 0, 0);
   }
 }
 
-const api = { World, Fog, FOG, Camera, Minimap, Renderer, Art, FAR, seating };
+const api = { World, KINDS, Fog, FOG, Camera, Minimap, Renderer, Art, FAR, seating };
 root.WORLD = api; if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

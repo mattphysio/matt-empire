@@ -61,20 +61,22 @@ class Game {
 
   /* ----- 模擬一步 ----- */
   tick() {
-    for (const u of this.world.units.values()) { u.rx = u.x; u.ry = u.y; } for (const n of this.world.nodes.values()) if (n.home) { n.rx = n.x; n.ry = n.y; }
+    for (const u of this.world.units.values()) { u.rx = u.x; u.ry = u.y; } for (const n of this.world.animals.values()) { n.rx = n.x; n.ry = n.y; }
     this.eco.tick(); this.war.tick(); this.tech.tick(); for (const ai of this.rivals) ai.tick();
     if (this.eco.ticks % (C.RULES.tick * 2) === 0) this.checkSurrender(); if (!this.over && this.eco.ticks % 10 === 0) this.checkLimit(); if (this.eco.ticks % (C.RULES.tick * 10) === 0) this.sample();
   }
   /* 每個畫面呼叫一次；dt 為真實經過秒數 */
   frame(dt) {
     this.camera.tick(dt);
+    /* 畫面持續偏慢就降低解析度，不來回切換 */
+    if (!this.paused && dt < 0.5) { this.slow = (this.slow || 0) * 0.97 + dt * 0.03; if (this.slow > 0.03 && this.time > 5 && (this.eased || 0) < this.time - 6) { const R = this.renderer; if ((R.sharp || 2) > 1.1) { R.sharp = (R.sharp || 2) - 0.35; this.eased = this.time; } } }
     if (!this.paused && !this.over) { this.acc += Math.min(dt, 0.1) * this.speed; let n = 0; const limit = performance.now() + 28; while (this.acc >= STEP && !this.over) { this.acc -= STEP; this.tick(); if (++n > 12 || performance.now() > limit) { this.acc = Math.min(this.acc, STEP); break; } } }
     this.draw(dt);
   }
   /* 繪圖時暫時換成內插位置，畫完還原 */
   draw(dt) {
     const k = Math.min(1, this.acc / STEP), moved = [], shift = o => { if (o.rx === undefined || Math.abs(o.x - o.rx) + Math.abs(o.y - o.ry) > 1.5) return; moved.push(o, o.x, o.y); o.x = o.rx + (o.x - o.rx) * k; o.y = o.ry + (o.y - o.ry) * k; };
-    this.world.units.forEach(shift); this.world.nodes.forEach(n => { if (n.home) shift(n); }); for (const s of this.war.shots) s.t += (k - 1) * STEP;
+    this.world.units.forEach(shift); this.world.animals.forEach(shift); for (const s of this.war.shots) s.t += (k - 1) * STEP;
     this.renderer.draw({ selected: this.commander.sel, ghost: this.commander.ghost(), dt, over: r => { this.war.draw(r); this.commander.draw(r, dt); } });
     for (let i = 0; i < moved.length; i += 3) { moved[i].x = moved[i + 1]; moved[i].y = moved[i + 2]; } for (const s of this.war.shots) s.t -= (k - 1) * STEP;
   }
