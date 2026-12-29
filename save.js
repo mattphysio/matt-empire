@@ -30,7 +30,7 @@ function restore(g, d) {
   for (const u of d.world.units) w.units.set(u.id, u); for (const b of d.world.buildings) { w.buildings.set(b.id, b); for (const c of w.cellsOf(b)) w.buildAt[c] = b.id; }
   for (let c = 0; c < w.n; c++) w.refresh(c); w.touch(); d.world.fogs.forEach((f, i) => { unpack(f.state, w.fogs[i].state); unpack(f.memory, w.fogs[i].memory); w.fogs[i].ghosts = new Map(f.ghosts.map(b => [b.id, b])); });
   e.time = d.eco.time; e.ticks = d.eco.ticks; d.eco.players.forEach((p, i) => { const q = e.players[i]; for (const k of Object.keys(q)) delete q[k]; Object.assign(q, p); }); e.countPop();
-  g.war.time = d.war.time; g.war.dead = d.war.dead.slice(); g.war.shots = []; g.war.volleys = []; g.war.effects = []; g.war.rebuild();
+  g.war.time = d.war.time; g.war.dead = d.war.dead.slice(); g.war.shots = []; g.war.volleys = []; g.war.effects = []; g.war.rebuild(); if (!g.war.peace) w.dropBarrier();
   d.ai.forEach((o, i) => { const a = g.rivals[i]; for (const k of AI_KEYS) if (o[k] !== undefined) a[k] = o[k]; a.seen = new Map(o.seen); a.badSpots = new Map(o.badSpots); a.goal = o.goal; a.push = o.push ? Object.assign({}, o.push, { ids: new Set(o.push.ids) }) : null; });
   g.stats.length = 0; g.stats.push(...d.stats); g.commander.groups = d.groups || {}; g.camera.jump(d.camera.x, d.camera.y); g.camera.z = d.camera.z; return g;
 }

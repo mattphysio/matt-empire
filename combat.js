@@ -112,7 +112,7 @@ class Combat {
 
   /* ================= 模擬 ================= */
   tick() {
-    const calm = this.peace; this.time += DT; if (calm && !this.peace) { this.w.dropBarrier(); this.emit('peace', {}); } const w = this.w, T = this.eco.ticks; if (T % 3 === 0) this.rebuild(); if (T % 10 === 0) this.auras();
+    const calm = this.peace; this.time += DT; if (!this.peace && this.w.barrier) { this.w.dropBarrier(); if (calm) this.emit('peace', {}); } const w = this.w, T = this.eco.ticks; if (T % 3 === 0) this.rebuild(); if (T % 10 === 0) this.auras();
     for (const u of [...w.units.values()]) {
       if (u.hp <= 0) continue; u.cd = Math.max(0, (u.cd || 0) - DT); if (u.pose > 0) u.pose--; u.vx = u.x - (u.px === undefined ? u.x : u.px); u.vy = u.y - (u.py === undefined ? u.y : u.py); u.px = u.x; u.py = u.y; u.still = Math.hypot(u.vx, u.vy) < 0.004 ? (u.still || 0) + DT : 0;
       const k = u.task ? u.task.k : null;
