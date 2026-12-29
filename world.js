@@ -261,8 +261,14 @@ class Camera {
   sy(y) { return (y - this.y) * this.z + this.height / 2; }
   wx(px) { return (px - this.width / 2) / this.z + this.x; }
   wy(py) { return (py - this.height / 2) / this.z + this.y; }
-  jump(x, y) { this.x = Math.max(0, Math.min(this.w.size, x)); this.y = Math.max(0, Math.min(this.w.size, y)); }
-  zoomAt(px, py, k) { const x = this.wx(px), y = this.wy(py); this.z = Math.max(12, Math.min(80, this.z * k)); this.jump(this.x + x - this.wx(px), this.y + y - this.wy(py)); }
+  /* 鏡頭不離開地圖：四周最多露出一格半；地圖比畫面小時就置中 */
+  jump(x, y) {
+    const S = this.w.size, W = this.width, H = this.height, lim = (v, px) => { const h = px / this.z / 2, a = h - 1.5, b = S - h + 1.5; return a > b ? S / 2 : Math.max(a, Math.min(b, v)); };
+    this.x = W ? lim(x, W) : Math.max(0, Math.min(S, x)); this.y = H ? lim(y, H) : Math.max(0, Math.min(S, y));
+  }
+  /* 最小縮放：整張地圖剛好塞進畫面就停 */
+  least() { return Math.max(9, Math.min(24, Math.max(this.width, this.height) / (this.w.size + 3))); }
+  zoomAt(px, py, k) { const x = this.wx(px), y = this.wy(py); this.z = Math.max(this.least(), Math.min(80, this.z * k)); this.jump(this.x + x - this.wx(px), this.y + y - this.wy(py)); }
   /* on = { tap(x,y,{shift,double}), order(x,y), box(x0,y0,x1,y1,shift) }
    * 左鍵拖曳：依 mode 移動畫面(pan)或框選(box)，按住 Shift 一律框選；右鍵拖曳一律移動 */
   bind(on) {
@@ -303,7 +309,7 @@ class Camera {
       if (!e.ctrlKey && Math.abs(dx) > Math.abs(dy)) { this.jump(this.x + dx / this.z, this.y); return; }
       this.zoomAt(p.x, p.y, Math.exp(-Math.max(-0.16, Math.min(0.16, dy * (e.ctrlKey ? 0.01 : Math.abs(dy) < 40 ? 0.004 : 0.0013))))); }, { passive: false });
     /* iPhone：不讓瀏覽器把兩指手勢拿去縮放整個網頁 */
-    if (!root.camGesture && root.document) { root.camGesture = true; for (const n of ['gesturestart', 'gesturechange']) document.addEventListener(n, e => { const v = document.getElementById('view'); if (v && v.contains(e.target)) e.preventDefault(); }, { passive: false }); }
+    if (!root.camGesture && root.document) { root.camGesture = true; for (const n of ['gesturestart', 'gesturechange']) document.addEventListener(n, e => { if (!document.getElementById('game').hidden) e.preventDefault(); }, { passive: false }); document.addEventListener('touchmove', e => { if (e.touches.length > 1 && !document.getElementById('game').hidden) e.preventDefault(); }, { passive: false }); }
     root.addEventListener('keydown', e => { if (!/INPUT|SELECT|TEXTAREA/.test(e.target.tagName || '')) this.keys[e.key.toLowerCase()] = true; });
     root.addEventListener('keyup', e => { delete this.keys[e.key.toLowerCase()]; }); root.addEventListener('blur', () => { this.keys = {}; });
   }

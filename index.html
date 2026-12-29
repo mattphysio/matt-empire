@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="zh-Hant"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>麥特帝國</title>
 <meta name="claude:search" content="麥特帝國是一款原創的網頁即時戰略遊戲（RTS），題材是中世紀歷史。玩家從宋、蒙古、高麗、大越、吳哥、威尼斯、瑞士邦聯等十二個民族選一個，採集糧食、木材、鐵與銀，建造據點、演進時期、研究科技、訓練軍隊，可和電腦結盟，最多八國同場，也能限時比分數。畫面全部由程式繪製，有戰爭迷霧、小地圖與戰後統計。">
 <style>
@@ -52,7 +52,7 @@ h1,h2,h3,.serif{font-family:"Noto Serif TC","Songti TC","PMingLiU",serif}
 #t-btn{margin-left:auto;display:flex;flex-wrap:wrap;gap:5px}#t-btn button{min-height:36px;padding:0 11px;border-radius:5px;background:var(--ink2);font-weight:600;font-size:14px}#t-btn .hot{background:var(--red)}#t-pause{min-width:78px}#t-drag{display:flex;align-items:center}#t-drag small{margin-right:6px;font-size:13px;opacity:.8}#t-drag button:first-of-type{border-radius:5px 0 0 5px}#t-drag button:last-of-type{border-radius:0 5px 5px 0}#t-drag [aria-pressed=true]{background:#e9dcb9;color:#26211a}@media(pointer:coarse){#t-drag{display:none}}#frozen:not([hidden]){position:absolute;left:50%;top:84px;transform:translateX(-50%);background:#1f2629eb;color:var(--paper);border:2px solid #e9dcb9;border-radius:8px;padding:9px 16px;font-size:15px;white-space:nowrap;max-width:94%;z-index:2}#frozen b{color:#ffd766}
 #view{position:relative;background:#000}#cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
 #m-who{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:5px;margin:4px 0 10px}#m-who span{display:flex;align-items:center;gap:7px;background:var(--card);border-radius:5px;padding:5px 8px;border-left:4px solid #2f6fc0}#m-who .ally{border-color:#23793b}#m-who .foe{border-color:#b3261e}#m-who i{width:16px;height:16px;border-radius:3px;border:1px solid #0004}#m-who small{margin-left:auto;color:var(--soft)}#game{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}#pad{position:absolute;right:8px;bottom:10px;display:grid;gap:7px}#pad button,#v-x{min-height:46px;border-radius:8px;background:#1f2629cc;color:var(--paper);font-size:19px;font-weight:700;border:1px solid #ffffff30}#pad button{width:46px}#v-x:not([hidden]){display:block;position:absolute;left:8px;bottom:10px;padding:0 14px;font-size:15px}#log{position:absolute;left:10px;top:10px;display:flex;flex-direction:column;gap:4px;align-items:flex-start;max-width:min(430px,60vw)}#log button{background:#1f2629d9;color:var(--paper);border-radius:4px;padding:4px 10px;font-size:14px;text-align:left}#log .bad{background:#a63d28e6}
-#toast{position:absolute;left:50%;top:12px;transform:translateX(-50%);background:var(--red);color:#fff;font-weight:700;padding:8px 16px;border-radius:5px;pointer-events:none;max-width:80vw;text-align:center}
+#game,#game *{touch-action:pan-x pan-y}#game #cv,#game #mini,#game #view{touch-action:none}#toast{position:absolute;left:50%;top:12px;transform:translateX(-50%);background:var(--red);color:#fff;font-weight:700;padding:8px 16px;border-radius:5px;pointer-events:none;max-width:80vw;text-align:center}
 #dock{display:grid;grid-template-columns:minmax(280px,1.05fr) minmax(0,2fr) auto;background:var(--paper);border-top:3px solid var(--line);height:196px}
 #who{display:grid;grid-template-columns:92px minmax(0,1fr);gap:2px 12px;padding:9px 12px;border-right:1px solid var(--line);align-content:start;overflow:auto}
 #s-preset{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr))}#s-preset [hidden]{display:none}#s-preset+.hint{margin-bottom:9px}#squads:not([hidden]){position:absolute;left:8px;bottom:118px;display:grid;gap:6px}#squads button{width:48px;height:46px;border-radius:8px;background:#1f2629cc;color:var(--paper);border:1px solid #ffffff30;display:grid;place-content:center;line-height:1.15;touch-action:manipulation}#squads small{font-size:12px;opacity:.85}#squads b{font-size:16px}#squads [aria-pressed=true]{background:#e9dcb9;color:#26211a}#s-map{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr))}#s-pv{display:flex;gap:12px;align-items:center;margin-top:8px}#s-prev{width:150px;height:150px;border:2px solid var(--line);border-radius:6px;flex:none}#s-new{min-height:44px;padding:0 16px;margin-top:8px;border-radius:6px;background:var(--card);border:2px solid var(--line);font-weight:600}#s-new:disabled{opacity:.45}#d-unit{float:right;width:100px;height:100px;margin:-4px 0 4px 10px}#p-face{width:92px;height:92px;background:var(--card);border:2px solid var(--line);border-radius:6px;grid-row:1/3}#p-name{font-size:18px;font-weight:700;margin:0;line-height:1.25}
@@ -87,7 +87,7 @@ h1,h2,h3,.serif{font-family:"Noto Serif TC","Songti TC","PMingLiU",serif}
 <script src="config.js?v=1d760e5e"></script>
 <script src="art-units.js?v=fe92e46d"></script>
 <script src="art-world.js?v=23fe1bdf"></script>
-<script src="world.js?v=bcc2fa88"></script>
+<script src="world.js?v=8dd70cba"></script>
 <script src="economy.js?v=f91a265e"></script>
 <script src="tech.js?v=ab06538a"></script>
 <script src="combat.js?v=55a626e9"></script>
