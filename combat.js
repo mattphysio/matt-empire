@@ -22,7 +22,7 @@ class Combat {
   /* 事件：hit、death、razed、defeat、alarm、promoted、blocked */
   on(name, fn) { (this.handlers[name] = this.handlers[name] || []).push(fn); }
   emit(name, data) { (this.handlers[name] || []).forEach(fn => fn(data)); }
-  foe(a, b) { return this.teams[a] !== this.teams[b]; }
+  foe(a, b) { return this.teams[a] !== this.teams[b] && !(this.w.pacts.size && this.w.pact(a, b)); }
   get peace() { return this.time < this.treaty; }
   find(id) { return this.w.units.get(id) || this.w.buildings.get(id) || null; }
   isB(t) { return t.size !== undefined; }
@@ -45,7 +45,7 @@ class Combat {
   /* 久戰失修：建築承受傷害的倍率 */
   fatigue() { const f = C.RULES.fatigue, p = this.eco.pace.time; return 1 + Math.min(f.max, Math.max(0, this.time - this.treaty - f.start * p) / (60 * p) * f.perMinute); }
   hurt(t, a, src, owner, k) {
-    if (!t || t.hp <= 0 || (this.peace && owner !== undefined && this.foe(owner, t.owner))) return; const flank = src && src.hp > 0 && !this.isB(src) && this.flanking(src, t), d = C.damage(a, this.defenceStats(t), (k || 1) * (flank ? C.COMBAT.flank : 1) * (this.isB(t) ? this.fatigue() : 1)); t.hp -= d; t.lastHit = this.time;
+    if (!t || t.hp <= 0 || (owner !== undefined && owner !== t.owner && (this.peace || !this.foe(owner, t.owner)))) return; const flank = src && src.hp > 0 && !this.isB(src) && this.flanking(src, t), d = C.damage(a, this.defenceStats(t), (k || 1) * (flank ? C.COMBAT.flank : 1) * (this.isB(t) ? this.fatigue() : 1)); t.hp -= d; t.lastHit = this.time;
     const p = this.pos(t); this.effects.push({ k: this.isB(t) ? 'dust' : 'blood', x: p.x, y: p.y - 0.35, t: 0, life: 0.45 }); this.emit('hit', { target: t, damage: d, owner, flank });
     if (t.hp <= 0) { this.kill(t, src, owner); return; }
     if (this.isB(t) || !this.soldier(t)) { if (!(this.alarmAt > this.time - 8 && this.alarmOf === t.owner)) { this.alarmAt = this.time; this.alarmOf = t.owner; this.emit('alarm', { owner: t.owner, target: t }); } }
@@ -85,11 +85,11 @@ class Combat {
   }
 
   /* ----- 駐紮 ----- */
-  canGarrison(u, b) { return !!b && b.progress === 1 && !this.foe(u.owner, b.owner) && !!C.BUILDINGS[b.type].garrison && GR.cls.includes(C.UNITS[u.type].cls); }
+  canGarrison(u, b) { return !!b && b.progress === 1 && this.w.friend(u.owner, b.owner) && u.type !== 'tradecart' && !!C.BUILDINGS[b.type].garrison && GR.cls.includes(C.UNITS[u.type].cls); }
   room(b) { return (C.BUILDINGS[b.type].garrison || 0) - (b.garrison || []).length; }
   garrison(o, list, id) { const b = this.w.buildings.get(id), U = this.mine(o, list).filter(u => this.canGarrison(u, b)); if (!U.length) { this.emit('blocked', { owner: o, reason: '只有農民、弓弩和標槍兵能駐紮' }); return; } U.forEach(u => { u.stuck = 0; u.task = { k: 'garrison', id, back: u.task && u.task.k !== 'garrison' ? u.task : null }; }); }
   eject(b, u) { const f = this.w.freeNear(b.x + b.size / 2, b.y + b.size), h = this.eco.hallFlow(u.owner), q = this.w.freeNear(b.x + b.size / 2, b.y + b.size, c => !h || h[c] < W.FAR) || f; u.x = q.x; u.y = q.y; u.task = u.back || null; u.back = null; this.w.units.set(u.id, u); }
-  release(o, id) { const b = this.w.buildings.get(id); if (!b || this.foe(o, b.owner) || !b.garrison) return; const crew = b.garrison; b.garrison = []; crew.forEach(u => this.eject(b, u)); }
+  release(o, id) { const b = this.w.buildings.get(id); if (!b || !this.w.friend(o, b.owner) || !b.garrison) return; const crew = b.garrison; b.garrison = []; crew.forEach(u => this.eject(b, u)); }
   /* 警鐘：農民就近躲避，並記住原本的工作 */
   alarm(o) {
     const B = [...this.w.buildings.values()].filter(b => b.owner === o && b.progress === 1 && C.BUILDINGS[b.type].garrison), left = new Map(B.map(b => [b.id, this.room(b)]));
@@ -251,6 +251,7 @@ class Commander {
   order(x, y, touch, twice) {
     if (this.place || this.mode) { this.place = this.mode = this.deploy = this.anchor = null; return; } const t = this.pick(x, y), all = this.ids(), P = this.peasants(), b = this.building(), me = this.me; if (touch && P.length && !t.unit && !t.building && !t.node) t.node = this.nearNode(x, y); if (!all.length) { if (b && b.owner === me && b.progress === 1) { this.eco.setRally(me, b.id, x, y); this.mark(x, y, '#8ec3ff'); this.say('集合點已設定'); } return; }
     const e = t.unit || t.building; if (e && this.war.foe(me, e.owner)) { this.war.attack(me, all, e.id); this.mark(x, y, '#ff6a48'); return; } this.mark(x, y, '#fff');
+    if (t.building && t.building.owner !== me && this.w.friend(me, t.building.owner) && ['market', 'hall'].includes(t.building.type)) { const T = this.ids(u => u.type === 'tradecart'); if (T.length) { if (this.eco.startTrade(me, T, t.building.id)) this.say('開始往返貿易'); if (T.length === all.length) return; } }
     if (t.node && P.length) { this.eco.gather(me, P, t.node.id); const rest = this.ids(u => u.type !== 'peasant'); if (rest.length) this.war.march(me, rest, x, y, 'amove'); return; }
     if (t.building && t.building.owner === me) { const q = t.building, go = q.progress === 1 ? this.ids(u => this.war.canGarrison(u, q) && (u.type !== 'peasant' || (q.type !== 'hall' && q.hp >= q.maxHp))) : []; if (go.length) this.war.garrison(me, go, q.id); const work = P.filter(i => !go.includes(i)); if (work.length) this.eco.assign(me, work, q.id); const rest = this.ids(u => u.type !== 'peasant' && !go.includes(u.id)); if (rest.length) this.war.move(me, rest, x, y); return; }
     /* 軍隊預設邊走邊打；連點兩下＝急行，只管走，用來撤退 */

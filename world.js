@@ -49,7 +49,7 @@ class World {
     this.solid = new Uint8Array(this.n);
     this.kindAt = new Uint8Array(this.n);           // 固定資源的種類編號，0＝沒有
     this.animals = new Map();                       // 只有動物，省得每次掃過所有樹木
-    this.gates = new Map(); this.shut = new Map(); this.barrier = null;   // 城門格子→主人；各隊的通行圖；和平條約的光牆
+    this.pacts = new Map(); this.gates = new Map(); this.shut = new Map(); this.barrier = null;   // 城門格子→主人；各隊的通行圖；和平條約的光牆
     this.nodes = new Map(); this.units = new Map(); this.buildings = new Map(); this.starts = [];
   }
   random() { let t = this.rng = (this.rng + 0x6D2B79F5) | 0; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }
@@ -57,10 +57,16 @@ class World {
   cell(x, y) { return Math.floor(y) * this.size + Math.floor(x); }
   refresh(c) { const b = this.buildAt[c] && this.buildings.get(this.buildAt[c]), gate = b && b.type === 'gate'; if (gate) this.gates.set(c, b.owner); else this.gates.delete(c); this.solid[c] = this.terrain[c] === 0 || this.nodeAt[c] || (this.barrier && this.barrier[c]) || (b && !gate && !C.BUILDINGS[b.type].walkable) ? 1 : 0; }
   touch() { this.version++; this.fields.clear(); this.shut.clear(); }
+  /* 國與國的約定：ally 同盟、neutral 停戰；沒有紀錄就看隊伍 */
+  pact(a, b) { return this.pacts.get(Math.min(a, b) * 64 + Math.max(a, b)); }
+  setPact(a, b, k) { const i = Math.min(a, b) * 64 + Math.max(a, b); if (k) this.pacts.set(i, k); else this.pacts.delete(i); this.touch(); }
+  friend(a, b) { return this.teams[a] === this.teams[b] || (this.pacts.size > 0 && this.pact(a, b) === 'ally'); }
+  /* 通行圖的代號：有私下約定時每國各算各的 */
+  side(o) { return this.pacts.size ? 'p' + o : this.teams[o]; }
   /* 城門只有自己人能過：對敵隊來說，那幾格是實心的 */
   solidOf(o) {
-    if (o === undefined || !this.gates.size) return this.solid; const t = this.teams[o]; let a = this.shut.get(t);
-    if (!a) { a = this.solid; for (const [c, g] of this.gates) if (this.teams[g] !== t) { if (a === this.solid) a = this.solid.slice(); a[c] = 1; } this.shut.set(t, a); } return a;
+    if (o === undefined || !this.gates.size) return this.solid; const t = this.side(o); let a = this.shut.get(t);
+    if (!a) { a = this.solid; for (const [c, g] of this.gates) if (!this.friend(g, o)) { if (a === this.solid) a = this.solid.slice(); a[c] = 1; } this.shut.set(t, a); } return a;
   }
   /* 國界：每一格屬於最近的出生點；兩隊交界處立起光牆 */
   raiseBarrier() {
@@ -156,7 +162,7 @@ class World {
   /* ----- 尋路：以目標為起點的距離場，同目標的單位共用 ----- */
   /* limit：只算到這個距離為止（10＝一格），近距離追擊和採集用，省下整張地圖的運算 */
   flow(key, seeds, limit, o, through) {
-    const wall = through || this.solidOf(o); if (wall !== this.solid) key += '|' + this.teams[o]; const hit = this.fields.get(key); if (hit) return hit;
+    const wall = through || this.solidOf(o); if (wall !== this.solid) key += '|' + this.side(o); const hit = this.fields.get(key); if (hit) return hit;
     const f = new Uint16Array(this.n).fill(FAR), S = this.size, solid = wall, Q = this.buckets || (this.buckets = Array.from({ length: 15 }, () => [])), top = limit || FAR - 20; let left = seeds.length;
     for (let i = 0; i < 15; i++) Q[i].length = 0; for (const s of seeds) { f[s] = 0; Q[0].push(s); }
     for (let d = 0; left > 0; d++) {
@@ -178,12 +184,12 @@ class World {
   flowNear(c, limit = 130, o) { return (!this.gates.size && this.fields.get('c' + c)) || this.flow('n' + limit + ':' + c, [c], limit, o); }
   flowBuilding(b, o) { return this.flow('b' + b.id, this.cellsOf(b), 0, o); }
   /* 被城牆擋死時用的路線：把敵方城牆當成可以打穿的路 */
-  flowBreach(c, o) { const t = this.teams[o]; let a = this.shut.get('x' + t); if (!a) { a = this.solidOf(o).slice(); for (const b of this.buildings.values()) if (C.BUILDINGS[b.type].cls === 'wall' && this.teams[b.owner] !== t) for (const q of this.cellsOf(b)) a[q] = 0; this.shut.set('x' + t, a); } return this.flow('x' + c, [c], 0, o, a); }
+  flowBreach(c, o) { const t = this.side(o); let a = this.shut.get('x' + t); if (!a) { a = this.solidOf(o).slice(); for (const b of this.buildings.values()) if (C.BUILDINGS[b.type].cls === 'wall' && this.teams[b.owner] !== this.teams[o] && !this.pact(b.owner, o)) for (const q of this.cellsOf(b)) a[q] = 0; this.shut.set('x' + t, a); } return this.flow('x' + c, [c], 0, o, a); }
   /* 單位往 f 走的下一步如果是敵方城牆，回傳那段牆 */
   blocker(u, f) {
-    const S = this.size, x = Math.floor(u.x), y = Math.floor(u.y), a = this.shut.get('x' + this.teams[u.owner]), S0 = this.solidOf(u.owner); let best = -1, bv = f[y * S + x];
+    const S = this.size, x = Math.floor(u.x), y = Math.floor(u.y), a = this.shut.get('x' + this.side(u.owner)), S0 = this.solidOf(u.owner); let best = -1, bv = f[y * S + x];
     for (let k = 0; k < 8; k++) { const i = x + DX[k], j = y + DY[k]; if (!this.inside(i, j)) continue; const n = j * S + i; if (f[n] >= bv) continue; if (k > 3 && a && (a[y * S + i] || a[j * S + x] || S0[y * S + i] || S0[j * S + x])) continue; bv = f[n]; best = n; }
-    const b = best >= 0 && S0[best] && this.buildings.get(this.buildAt[best]); return b && this.teams[b.owner] !== this.teams[u.owner] ? b : null;
+    const b = best >= 0 && S0[best] && this.buildings.get(this.buildAt[best]); return b && this.teams[b.owner] !== this.teams[u.owner] && !this.pact(b.owner, u.owner) ? b : null;
   }
   /* 走向格子 c：夠近就只算附近；遠的話整隊共用帶頭格子 lead 的路線 */
   route(u, c, lead) {
@@ -242,7 +248,7 @@ class Fog {
     const w = this.w, st = this.state, S = w.size;
     if (this.sight === 'open') st.fill(FOG.VISIBLE); else for (let c = 0; c < w.n; c++) if (st[c] === FOG.VISIBLE) st[c] = FOG.SEEN;
     const look = (x, y, r) => { const r2 = r * r, y1 = Math.min(S - 1, Math.floor(y + r)), x1 = Math.min(S - 1, Math.floor(x + r)); for (let j = Math.max(0, Math.floor(y - r)); j <= y1; j++) for (let i = Math.max(0, Math.floor(x - r)); i <= x1; i++) if ((i + 0.5 - x) ** 2 + (j + 0.5 - y) ** 2 <= r2) st[j * S + i] = FOG.VISIBLE; };
-    const us = o => w.teams[o] === w.teams[this.player];   // 盟友共享視野
+    const us = o => w.friend(o, this.player);   // 盟友共享視野
     for (const u of w.units.values()) if (us(u.owner)) look(u.x, u.y, C.UNITS[u.type].sight);
     for (const b of w.buildings.values()) if (b.type !== 'wall' && us(b.owner)) { const m = w.center(b); look(m.x, m.y, b.progress < 1 ? b.size / 2 + 1.5 : C.BUILDINGS[b.type].sight + b.size / 2); }
     /* 看得到的格子才更新記憶：樹被別人砍掉，沒去看就不會知道 */
@@ -511,9 +517,9 @@ blit(s, x, y, flip, k = 1, dy = 0) { const g = this.g, a = this.cam, z = a.z * k
   badges(f, W, H) {
     const g = this.g, a = this.cam, z = a.z; g.textAlign = 'center'; g.textBaseline = 'middle';
     for (const b of f.ghosts.values()) {
-      const live = this.w.buildings.get(b.id) || b, foe = root.PALETTE.kind[b.owner] === 'foe', X = a.sx(b.x + b.size / 2), Y = a.sy(b.y + b.size) + 2; if (b.type === 'field' || X < -80 || X > W + 80 || Y < -20 || Y > H + 30 || (z < 22 && b.type !== 'hall')) continue;
-      const text = (foe ? '敵' + root.PALETTE.side[b.owner] : '友') + (live.type === 'hall' ? '・' + C.PEOPLES[this.w.players[b.owner].people].name : ''), s = Math.max(11, Math.min(15, z * 0.3)); g.font = '700 ' + s + 'px system-ui, "PingFang TC", "Noto Sans TC", sans-serif'; const w = g.measureText(text).width + s * 0.9, h = s * 1.55;
-      g.fillStyle = foe ? '#b3261ee6' : '#23793be6'; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); if (g.roundRect) g.roundRect(X - w / 2, Y - h / 2, w, h, foe ? 2 : h / 2); else g.rect(X - w / 2, Y - h / 2, w, h); g.fill(); g.stroke(); g.fillStyle = '#fff'; g.fillText(text, X, Y + s * 0.06);
+      const live = this.w.buildings.get(b.id) || b, kind = root.PALETTE.kind[b.owner], foe = kind === 'foe', calm = kind === 'neutral', X = a.sx(b.x + b.size / 2), Y = a.sy(b.y + b.size) + 2; if (b.type === 'field' || b.type === 'wall' || X < -80 || X > W + 80 || Y < -20 || Y > H + 30 || (z < 22 && b.type !== 'hall')) continue;
+      const text = (foe ? '敵' + root.PALETTE.side[b.owner] : calm ? '和' : '友') + (live.type === 'hall' ? '・' + C.PEOPLES[this.w.players[b.owner].people].name : ''), s = Math.max(11, Math.min(15, z * 0.3)); g.font = '700 ' + s + 'px system-ui, "PingFang TC", "Noto Sans TC", sans-serif'; const w = g.measureText(text).width + s * 0.9, h = s * 1.55;
+      g.fillStyle = foe ? '#b3261ee6' : calm ? '#8a6a12e6' : '#23793be6'; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); if (g.roundRect) g.roundRect(X - w / 2, Y - h / 2, w, h, foe ? 2 : h / 2); else g.rect(X - w / 2, Y - h / 2, w, h); g.fill(); g.stroke(); g.fillStyle = '#fff'; g.fillText(text, X, Y + s * 0.06);
     } g.textBaseline = 'alphabetic';
   }
   paintFog(f) {

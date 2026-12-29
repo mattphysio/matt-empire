@@ -190,10 +190,21 @@ class Economy {
   act(u, crew) {
     const w = this.w, t = u.task, s = this.stats(u.owner, u.type), step = s.speed * DT;
     if (t.k === 'move') { if ((w.solidOf(u.owner)[t.c] && Math.hypot(u.x - t.x, u.y - t.y) < 1.5) || !w.walk(u, w.route(u, t.c, t.lead), t.x, t.y, Math.min(step, (t.v || 99) * DT)) || Math.hypot(u.x - t.x, u.y - t.y) < 0.1) u.task = null; return; }
-    if (t.k === 'gather') return this.actGather(u, t, s, step);
+    if (t.k === 'gather') return this.actGather(u, t, s, step); if (t.k === 'trade') return this.actTrade(u, t, step);
     if (t.k === 'drop') return this.actDrop(u, t, step);
     if (t.k === 'farm') return this.actFarm(u, t, s, step);
     if (t.k === 'build') return this.actBuild(u, t, step, crew);
+  }
+  /* 貿易：在自己的市場和盟國的市場（沒有就用議事堂）之間往返 */
+  tradePost(o) { const B = [...this.w.buildings.values()].filter(b => b.owner === o && b.progress === 1); return B.find(b => b.type === 'market') || B.find(b => b.type === 'hall') || null; }
+  startTrade(o, list, id) {
+    const w = this.w; let n = 0; for (const u of this.mine(o, list)) { if (u.type !== 'tradecart') continue; const home = this.tradePost(o); let to = id && w.buildings.get(id); if (to && (to.owner === o || !w.friend(o, to.owner))) to = null;
+      if (!to) for (const p of this.players) { if (p.id === o || !w.friend(o, p.id)) continue; const b = this.tradePost(p.id); if (b && (!to || w.gap(w.center(home), b) > w.gap(w.center(home), to))) to = b; } if (!to || !home) { u.task = null; continue; } u.task = { k: 'trade', home: home.id, to: to.id, out: true, sum: 0 }; u.stuck = 0; n++; } return n;
+  }
+  actTrade(u, t, step) {
+    const w = this.w, D = C.RULES.diplomacy, home = w.buildings.get(t.home), to = w.buildings.get(t.to); if (!home || !to || !w.friend(u.owner, to.owner)) { if (!this.startTrade(u.owner, [u.id])) this.idle(u, '沒有可以貿易的盟國'); return; }
+    const b = t.out ? to : home; if (w.gap(u, b) > 0.95) { if (!w.walk(u, w.flowBuilding(b, u.owner), b.x, b.y, step)) this.idle(u, '貿易車走不到'); return; }
+    const a = w.center(home), z = w.center(to), v = Math.max(5, Math.round(Math.hypot(a.x - z.x, a.y - z.y) * D.tradeRate * this.pace.gather)); this.players[u.owner].res.silver += v; this.players[to.owner].res.silver += Math.round(v * D.tradeShare); this.players[u.owner].gathered.silver += v; t.out = !t.out; u.stuck = 0; this.emit('traded', { unit: u, building: b, owner: u.owner, with: to.owner, silver: v });
   }
   lookAt(u, x) { if (Math.abs(x - u.x) > 0.05) u.face = x > u.x ? 1 : -1; u.working = 3; }
   idle(u, reason) { u.task = null; this.emit('idle', { unit: u, reason }); }
@@ -257,7 +268,7 @@ class Economy {
   produce(b) {
     const q = b.queue[0], p = this.players[b.owner], need = this.stats(b.owner, q.type).pop; q.p = Math.min(1, q.p + DT / q.time); if (q.p < 1) return;
     if (p.pop + need > p.cap) { if (!b.full) { b.full = true; this.emit('blocked', { owner: b.owner, reason: '人口已滿，先蓋民居' }); } return; }
-    b.full = false; b.queue.shift(); const f = this.hallFlow(b.owner), s = this.w.freeNear(b.x + b.size / 2, b.y + b.size, c => !f || f[c] < FAR), u = this.spawn(q.type, b.owner, s.x, s.y); u.rank = Math.max(q.rank || 0, C.UNITS[q.type].veteranStart || 0); u.kills = C.VETERAN[u.rank].kills; u.maxHp = u.hp = Math.round(u.maxHp * C.VETERAN[u.rank].hp); p.pop += need; this.emit('trained', u);
+    b.full = false; b.queue.shift(); const f = this.hallFlow(b.owner), s = this.w.freeNear(b.x + b.size / 2, b.y + b.size, c => !f || f[c] < FAR), u = this.spawn(q.type, b.owner, s.x, s.y); u.rank = Math.max(q.rank || 0, C.UNITS[q.type].veteranStart || 0); u.kills = C.VETERAN[u.rank].kills; u.maxHp = u.hp = Math.round(u.maxHp * C.VETERAN[u.rank].hp); p.pop += need; this.emit('trained', u); if (u.type === 'tradecart') { this.startTrade(b.owner, [u.id]); return; }
     if (b.rally) { const c = this.w.cell(b.rally.x, b.rally.y), n = this.w.nodeAt[c] || ([...this.w.animals.values()].find(a => Math.hypot(a.x - b.rally.x, a.y - b.rally.y) < 1) || {}).id, h = this.w.buildAt[c]; if (n && q.type === 'peasant') this.gather(b.owner, [u.id], n); else if (h && h !== b.id && q.type === 'peasant') this.assign(b.owner, [u.id], h); else this.move(b.owner, [u.id], b.rally.x, b.rally.y); }
   }
   /* 輕微推開重疊的單位 */

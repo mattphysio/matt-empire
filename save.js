@@ -6,7 +6,7 @@
 (function (root) {
 'use strict';
 const C = root.CONFIG || require('./config.js'), KEY = 'matt-empire-save', FORMAT = 1;
-const AI_KEYS = ['rng', 'next', 'wave', 'restUntil', 'bell', 'lastThreat', 'scoutId', 'lostScout', 'rescout', 'lastMove', 'lastField'];
+const AI_KEYS = ['rng', 'next', 'wave', 'restUntil', 'bell', 'lastThreat', 'scoutId', 'lostScout', 'rescout', 'duty', 'lastMove', 'lastField'];
 /* 重複的數字壓成「值x次數」，迷霧資料可縮到很小 */
 const pack = a => { const out = []; let v = a[0], n = 0; for (const x of a) { if (x === v) n++; else { out.push(n > 1 ? v + 'x' + n : v); v = x; n = 1; } } out.push(n > 1 ? v + 'x' + n : v); return out.join(','); };
 const unpack = (s, a) => { let i = 0; for (const p of s.split(',')) { const [v, n] = p.split('x'), c = n ? +n : 1; a.fill(+v, i, i + c); i += c; } };
@@ -19,6 +19,7 @@ function snapshot(g) {
     world: { rng: w.rng, beat: w.beat, nextId: w.nextId, nodes: [...w.nodes.values()].map(clean), units: [...w.units.values()].map(clean), buildings: [...w.buildings.values()], fogs: w.fogs.map(f => ({ state: pack(f.state), memory: pack(f.memory), ghosts: [...f.ghosts.values()].map(b => ({ id: b.id, type: b.type, owner: b.owner, x: b.x, y: b.y, size: b.size, era: b.era, strong: b.strong, progress: b.progress, hp: b.hp, maxHp: b.maxHp })) })) },
     eco: { time: e.time, ticks: e.ticks, players: e.players.map(p => { const c = Object.assign({}, p); delete c.cache; delete c.rates; delete c.bcache; return c; }) },
     war: { time: g.war.time, dead: g.war.dead },
+    dip: g.dip && g.dip.save(),
     ai: g.rivals.map(a => { const o = {}; for (const k of AI_KEYS) if (a[k] !== undefined) o[k] = a[k]; o.seen = [...a.seen]; o.badSpots = [...a.badSpots]; o.goal = { name: a.goal.name, reserve: a.goal.reserve }; o.push = a.push ? Object.assign({}, a.push, { ids: [...a.push.ids] }) : null; return o; })
   };
 }
@@ -32,7 +33,7 @@ function restore(g, d) {
   e.time = d.eco.time; e.ticks = d.eco.ticks; d.eco.players.forEach((p, i) => { const q = e.players[i]; for (const k of Object.keys(q)) delete q[k]; Object.assign(q, p); }); e.countPop();
   g.war.time = d.war.time; g.war.dead = d.war.dead.slice(); g.war.shots = []; g.war.volleys = []; g.war.effects = []; g.war.rebuild(); if (!g.war.peace) w.dropBarrier();
   d.ai.forEach((o, i) => { const a = g.rivals[i]; for (const k of AI_KEYS) if (o[k] !== undefined) a[k] = o[k]; a.seen = new Map(o.seen); a.badSpots = new Map(o.badSpots); a.goal = o.goal; a.push = o.push ? Object.assign({}, o.push, { ids: new Set(o.push.ids) }) : null; });
-  g.stats.length = 0; g.stats.push(...d.stats); g.commander.groups = d.groups || {}; g.camera.jump(d.camera.x, d.camera.y); g.camera.z = d.camera.z; return g;
+  if (g.dip) g.dip.load(d.dip); g.stats.length = 0; g.stats.push(...d.stats); g.commander.groups = d.groups || {}; g.camera.jump(d.camera.x, d.camera.y); g.camera.z = d.camera.z; return g;
 }
 function write(g) { if (!g || g.over) return false; try { localStorage.setItem(KEY, JSON.stringify(snapshot(g))); return true; } catch (err) { return false; } }
 /* 舊版存檔只有 foes 與單一難度，換成新的對手格式 */

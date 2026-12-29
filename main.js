@@ -20,6 +20,7 @@ class Game {
     this.war = new root.COMBAT.Combat(this.world, this.eco, { teams, treaty: opt.treaty });
     this.tech = new root.TECH.TechTree(this.world, this.eco);
     this.rivals = opt.rivals.map((r, i) => new root.AI.Opponent(this.world, this.eco, this.war, this.tech, i + 1, r.level));
+    this.dip = new root.DIPLOMACY.Diplomacy(this.world, this.eco, this.war, this.tech, this.rivals, { open: opt.diplo === 'open', levels: opt.rivals.map(r => r.level) });
     this.camera = new root.WORLD.Camera(this.world, canvas); this.minimap = new root.WORLD.Minimap(this.world, minimap, this.camera, 0);
     this.renderer = new root.WORLD.Renderer(this.world, canvas, this.camera, 0);
     this.commander = new root.COMBAT.Commander(this.world, this.eco, this.war, this.tech, this.camera, 0);
@@ -45,7 +46,7 @@ class Game {
   onDefeat(d) {
     if (this.over) return;
     if (d.owner === 0) { this.finish(false, d.reason); return; }
-    if (this.stats.every((s, i) => !this.war.foe(0, i) || this.war.dead[i])) { this.finish(true, d.reason); return; }
+    if (this.stats.every((s, i) => this.world.friend(0, i) || this.war.dead[i])) { this.finish(true, d.reason); return; }
     this.war.eliminate(d.owner); if (this.onRivalOut) this.onRivalOut(d);
   }
   /* 沒有議事堂、也沒有像樣兵力的電腦對手會投降 */
@@ -55,14 +56,14 @@ class Game {
   /* ----- 分數：限時對局與戰後統計共用 ----- */
   score(o) { const S = C.RULES.score, p = this.eco.players[o], sum = c => Object.values(c).reduce((a, b) => a + b, 0); let v = this.stats[o].kills * S.kill + C.STAGE_ORDER.indexOf(p.stage) * S.stage + p.techs.length * S.tech; if (this.war.dead[o]) return Math.round(this.stats[o].kills * S.kill); for (const u of this.world.units.values()) if (u.owner === o) v += sum(C.UNITS[u.type].cost) * S.army; for (const b of this.world.buildings.values()) if (b.owner === o && b.progress === 1) v += sum(C.BUILDINGS[b.type].cost) * S.building; return Math.round(v); }
   teamScore(t) { const L = this.teams.map((x, i) => i).filter(i => this.teams[i] === t); return Math.round(L.reduce((s, i) => s + this.score(i), 0) / L.length); }
-  checkLimit() { if (!this.opt.limit || this.time < this.opt.limit + (this.opt.treaty || 0)) return; const mine = this.teamScore(0); this.finish([...new Set(this.teams)].every(t => t === 0 || this.teamScore(t) < mine), 'time'); }
+  checkLimit() { if (!this.opt.limit || this.time < this.opt.limit + (this.opt.treaty || 0)) return; const mine = this.teamScore(0); this.finish([...new Set(this.teams)].every(t => t === 0 || this.teams.every((q, i) => q !== t || this.world.friend(0, i)) || this.teamScore(t) < mine), 'time'); }
   surrender() { if (!this.over) this.war.surrender(0); }
   finish(win, reason) { this.over = true; this.win = win; this.reason = reason; this.sample(); if (this.onEnd) this.onEnd(this); }
 
   /* ----- 模擬一步 ----- */
   tick() {
     for (const u of this.world.units.values()) { u.rx = u.x; u.ry = u.y; } for (const n of this.world.animals.values()) { n.rx = n.x; n.ry = n.y; }
-    this.eco.tick(); this.war.tick(); this.tech.tick(); for (const ai of this.rivals) ai.tick();
+    this.eco.tick(); this.war.tick(); this.tech.tick(); for (const ai of this.rivals) ai.tick(); this.dip.tick();
     if (this.eco.ticks % (C.RULES.tick * 2) === 0) this.checkSurrender(); if (!this.over && this.eco.ticks % 10 === 0) this.checkLimit(); if (this.eco.ticks % (C.RULES.tick * 10) === 0) this.sample();
   }
   /* 每個畫面呼叫一次；dt 為真實經過秒數 */

@@ -56,7 +56,7 @@ class Opponent {
   sense() {
     const w = this.w, o = this.o, fog = w.fogs[o];
     this.peasants = []; this.army = []; this.mine = []; this.sites = [];
-    for (const u of w.units.values()) if (u.owner === o && !C.UNITS[u.type].spawnOnly) (u.type === 'peasant' ? this.peasants : this.army).push(u);
+    for (const u of w.units.values()) if (u.owner === o && !C.UNITS[u.type].spawnOnly && u.type !== 'tradecart') (u.type === 'peasant' ? this.peasants : this.army).push(u);
     for (const b of w.buildings.values()) if (b.owner === o && C.BUILDINGS[b.type].cls !== 'wall') (b.progress === 1 ? this.mine : this.sites).push(b);
     this.hall = this.mine.find(b => b.type === 'hall') || null; if (this.hall) this.home = w.center(this.hall);
     const inside = this.mine.reduce((s, b) => s + (b.garrison || []).filter(u => u.type === 'peasant').length, 0);
@@ -95,7 +95,7 @@ class Opponent {
   /* 盟友的據點被打時，派閒著的部隊支援 */
   helpAlly() {
     if (this.levelId === 'easy' && this.random() < 0.6) return false; if (this.threats.length || this.push || this.armyPop(this.army) < 6) return false; const w = this.w, foe = this.visible.filter(u => C.UNITS[u.type].cls !== 'worker'); if (foe.length < 2) return false;
-    for (const b of w.buildings.values()) { if (b.owner === this.o || this.war.foe(this.o, b.owner) || b.progress < 1) continue; const t = foe.find(u => w.gap(u, b) < 9); if (!t) continue; const go = this.army.filter(u => !u.task || u.task.k === 'move'); if (go.length) this.war.attackMove(this.o, go.map(u => u.id), t.x, t.y); return true; } return false;
+    for (const b of w.buildings.values()) { if (b.owner === this.o || !this.w.friend(this.o, b.owner) || b.progress < 1) continue; const t = foe.find(u => w.gap(u, b) < 9); if (!t) continue; const go = this.army.filter(u => !u.task || u.task.k === 'move'); if (go.length) this.war.attackMove(this.o, go.map(u => u.id), t.x, t.y); return true; } return false;
   }
   standDown() { if (this.bell && this.time - this.lastThreat > A.clearAfter) { this.war.allClear(this.o); this.bell = false; } return true; }
 
@@ -134,7 +134,7 @@ class Opponent {
     if (n >= 7 && miss('lumberyard')) return 'lumberyard'; if (n >= 8 && miss('granary')) return 'granary'; if (n >= 10 && miss('barracks')) return 'barracks'; if (n >= 11 && miss('minehouse')) return 'minehouse';
     if (s >= 1 && miss('smithy')) return 'smithy'; const makers = ['barracks', 'range', 'stable'].reduce((k, t) => k + this.planned(t), 0), cap = this.L.production[s] + (this.late ? A.late.production : 0);
     for (const id of Object.keys(this.shares || {}).sort((a, b) => this.shares[b] - this.shares[a])) { const at = C.UNITS[id].at; if (this.shares[id] > 0.12 && miss(at) && (makers < cap + 1 || at === 'fortress')) return at; }
-    if (s >= 2 && miss('fortress')) return 'fortress'; if (s >= 2 && miss('workshop')) return 'workshop'; if (s >= 1 && this.planned('tower') < this.L.towers) return 'tower';
+    if (s >= 1 && n >= 20 && miss('market') && this.eco.players.some((_, i) => i !== this.o && !this.war.dead[i] && this.w.friend(this.o, i))) return 'market'; if (s >= 2 && miss('fortress')) return 'fortress'; if (s >= 2 && miss('workshop')) return 'workshop'; if (s >= 1 && this.planned('tower') < this.L.towers) return 'tower';
     const camp = this.campNeeded(); if (camp) return camp.type;
     if (this.stageGoal && this.tech.stageProgress(this.o) + this.sites.length < C.STAGES[this.stageGoal.id].needs) { const t = Object.keys(C.BUILDINGS).find(t => C.BUILDINGS[t].stage === this.me.stage && !C.RULES.stageIgnore.includes(t) && miss(t)); if (t) return t; }
     if (makers < cap && RES.filter(r => this.me.res[r] > 260 * this.eco.pace.gather).length >= 2) { const best = Object.keys(this.shares).filter(i => ['barracks', 'range', 'stable'].includes(C.UNITS[i].at)).sort((a, b) => this.shares[b] - this.shares[a])[0]; if (best) return C.UNITS[best].at; }
@@ -258,13 +258,14 @@ class Opponent {
   armyPop(list) { return list.reduce((s, u) => s + this.eco.stats(this.o, u.type).pop, 0); }
   pushSize() { return Math.min(C.RULES.maxPop * 0.34, this.L.push.size + this.wave * this.L.push.grow); }
   readyToPush() {
+    if (this.duty) { if (this.time < this.duty.until) return false; this.duty = null; } if (!this.eco.players.some((_, i) => i !== this.o && !this.war.dead[i] && this.war.foe(this.o, i))) return false;   // 奉命守盟友家，或已經沒有敵人
     const P = this.L.push, size = this.armyPop(this.army); if (this.time < Math.max(P.first * this.pace, this.war.treaty ? this.war.treaty + 12 : 0)) return false;
     /* 剛打退敵軍、而且兵力明顯佔優，就趁勢反攻，不等休整 */
     if (this.levelId !== 'easy' && this.lastThreat > 0 && this.time - this.lastThreat < 25 && size >= P.size && this.strength(this.army) > this.enemyWorth * 1.5 + 400) return true;
     if (this.time < this.restUntil) return false; const siege = this.army.filter(u => C.UNITS[u.type].cls === 'siege').length; const waited = this.time - Math.max(this.restUntil, P.first * this.pace, this.war.treaty); if (size < this.pushSize() && !(waited > P.rest * 2 * this.pace && size >= Math.max(P.size, this.pushSize() * 0.55))) return false; // 等太久就用手上的兵力出擊
     if (siege >= Math.min(P.siege, this.siegeWanted())) return true; return size >= this.pushSize() * 1.5 || !this.has('workshop');       // 等攻城器械，但不會無限等
   }
-  startPush() { this.wave++; this.push = { phase: 'stage', ids: new Set(this.army.map(u => u.id)), started: this.time, power: this.strength(this.army), at: null }; this.me.raid = this.push.prey = this.pickPrey(); const t = this.pushTarget(); this.push.goal = t; this.push.camp = this.campPoint(t); this.marchAll(this.push.camp); return true; }
+  startPush(prey) { this.wave++; this.push = { phase: 'stage', ids: new Set(this.army.map(u => u.id)), started: this.time, power: this.strength(this.army), at: null }; this.me.raid = this.push.prey = prey === undefined ? this.pickPrey() : prey; const t = this.pushTarget(); this.push.goal = t; this.push.camp = this.campPoint(t); this.marchAll(this.push.camp); return true; }
   /* 選要打哪一國：近的優先，但已經有人在打的就先放過，避免全部圍攻同一國 */
   pickPrey() {
     const near = new Map(); for (const b of this.foes) { const d = this.targetScore(b, this.home); if (!near.has(b.owner) || d < near.get(b.owner)) near.set(b.owner, d); } let best = null, bs = 1e9;
@@ -296,7 +297,7 @@ class Opponent {
     const back = this.army.filter(u => !P.ids.has(u.id)); if (this.armyPop(back) >= Math.max(5, this.pushSize() * 0.3) && power > P.power * 0.4) { back.forEach(u => P.ids.add(u.id)); P.power += this.strength(back) * 0.6; this.war.attackMove(this.o, back.map(u => u.id), g.x, g.y); } return true;
   }
   endPush() { const U = this.pushUnits(); this.push = null; this.me.raid = null; this.restUntil = this.time + this.L.push.rest * this.pace * (this.late ? A.late.rest : 1); const r = this.front(7); if (U.length) this.war.move(this.o, U.map(u => u.id), r.x, r.y); }
-  gatherAtRally() { if (this.threats.length) return false; const r = this.front(7), U = this.army.filter(u => !u.task && hyp(u, r) > 7 && !(this.push && this.push.ids.has(u.id))); if (U.length) this.war.attackMove(this.o, U.map(u => u.id), r.x, r.y); return true; }
+  gatherAtRally() { if (this.threats.length || this.duty) return false; const r = this.front(7), U = this.army.filter(u => !u.task && hyp(u, r) > 7 && !(this.push && this.push.ids.has(u.id))); if (U.length) this.war.attackMove(this.o, U.map(u => u.id), r.x, r.y); return true; }
 }
 
 const api = { Opponent, Selector, Sequence, Parallel };

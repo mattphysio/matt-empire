@@ -93,6 +93,7 @@ const UNITS = {
 };
 /* 只由民族機制產生、不能訓練的特殊單位 */
 Object.assign(UNITS, {
+  tradecart:  { name: '貿易車',   cls: 'worker', at: 'market', stage: 'town', cost: { timber: 60, silver: 40 }, time: 24, pop: 1, hp: 70, atk: 0, hit: 'melee', reload: 9, range: 0.8, armor: 0, guard: 10, speed: 1.15, sight: 4, desc: '自動往返你的市場和盟國，每到一次雙方都得銀，路越遠賺越多。', look: { body: 'horse', size: 0.42, weapon: 'none', mark: 'pack' } },
   caravan:    { name: '鹽道商隊', cls: 'worker', at: 'hall', stage: 'hamlet', spawnOnly: true, cost: { silver: 35 }, time: 1, pop: 0, hp: 60,  atk: 0, hit: 'melee', reload: 9, range: 0.8, armor: 0, guard: 0, speed: 0.95, sight: 5, desc: '自動走向議事堂，抵達得銀；途中被劫，銀歸劫掠者。', look: { body: 'horse', size: 0.42, weapon: 'none', mark: 'pack' } },
   campwagon:  { name: '營帳車',   cls: 'worker', at: 'hall', stage: 'hamlet', spawnOnly: true, cost: { timber: 60 }, time: 1, pop: 0, hp: 240, atk: 0, hit: 'melee', reload: 9, range: 0.8, armor: 0, guard: 60, speed: 0.90, sight: 4, desc: '打包好的營帳。選「紮營」後點新位置。', look: { body: 'horse', size: 0.5, weapon: 'none', mark: 'yurt' } }
 });
@@ -116,6 +117,7 @@ const BUILDINGS = {
   range:      { name: '弓射場', cls: 'building', stage: 'town',   cost: { timber: 160 },                        time: 40,  size: 3, hp: 980,  armor: 5,  guard: 250, sight: 6, pop: 0,  needs: ['barracks'], desc: '訓練弓手與標槍手。', look: { shape: 'square', roof: 'open', color: '#7f8a4c' } },
   stable:     { name: '馬場',   cls: 'building', stage: 'hamlet', cost: { timber: 165 },                        time: 42,  size: 3, hp: 1000, armor: 5,  guard: 250, sight: 6, pop: 0,  needs: ['barracks'], desc: '訓練哨騎與重騎兵。', look: { shape: 'square', roof: 'long', color: '#a3784f' } },
   smithy:     { name: '鐵匠鋪', cls: 'building', stage: 'town',   cost: { timber: 120, iron: 40 },              time: 38,  size: 3, hp: 980,  armor: 10, guard: 250, sight: 5, pop: 0,  desc: '研究兵器與甲冑。',                  look: { shape: 'square', roof: 'chimney', color: '#6f6660' } },
+  market:     { name: '市場',   cls: 'building', stage: 'town',   cost: { timber: 140 },                        time: 36,  size: 3, hp: 900,  armor: 5,  guard: 250, sight: 5, pop: 0,  desc: '交換資源、進貢給別國，並訓練往返盟國賺銀的貿易車。', look: { shape: 'square', roof: 'open', color: '#b98a4a' } },
   workshop:   { name: '匠作坊', cls: 'building', stage: 'city',   cost: { timber: 190, iron: 70 },              time: 48,  size: 3, hp: 1050, armor: 10, guard: 250, sight: 5, pop: 0,  needs: ['smithy'], desc: '製造衝撞車與拋石機。', look: { shape: 'square', roof: 'crane', color: '#84704f' } },
   tower:      { name: '箭樓',   cls: 'building', stage: 'town',   cost: { timber: 60, iron: 90 },               time: 55,  size: 2, hp: 950,  armor: 20, guard: 350, sight: 9, pop: 0,  garrison: 5, shoot: { atk: 7, range: 7.0, reload: 2.0 }, desc: '自動射擊，可駐紮 5 人，駐得越多箭越多。', look: { shape: 'square', roof: 'battlement', color: '#8f8c80' } },
   wall:       { name: '城牆',   cls: 'wall', stage: 'hamlet', cost: { timber: 6 },                          time: 5,   size: 1, hp: 300,  armor: 45, guard: 500, sight: 1, pop: 0,  desc: '先點起點、再點終點，會連成一線。一開始是木柵，到城邦時期自動變成石牆。', look: { shape: 'square', roof: 'battlement', color: '#8f8c80' } },
@@ -149,6 +151,7 @@ const TECHS = {
   remounts:    { name: '備馬',     at: 'stable',     stage: 'town',  cost: { grain: 180, silver: 60 },             time: 42, effects: [M('unit', cls('lightcav', 'heavycav'), 'speed', 'mul', 1.08)], desc: '騎兵移動 +8%' },
   drill:       { name: '操典',     at: 'barracks',   stage: 'town',  cost: { grain: 120, silver: 60 },             time: 40, effects: [M('unit', cls('blade', 'spear'), 'speed', 'mul', 1.08)], desc: '步兵移動 +8%' },
   masonry:     { name: '灰漿砌石', at: 'fortress',   stage: 'city',  cost: { timber: 150, iron: 120 },             time: 50, effects: [M('building', '*', 'hp', 'mul', 1.15)], desc: '建築生命 +15%' },
+  coinage:     { name: '錢莊',     at: 'market',     stage: 'city',  cost: { grain: 160, silver: 160 },            time: 48, effects: [M('unit', ids('tradecart'), 'speed', 'mul', 1.12)], desc: '進貢稅從 20% 降到 5%，貿易車快 12%' },
   geometry:    { name: '測距術',   at: 'workshop',   stage: 'realm', cost: { iron: 180, silver: 220 },             time: 60, effects: [M('unit', ids('trebuchet'), 'range', 'add', 1.5), M('unit', cls('siege'), 'hp', 'mul', 1.15)], desc: '拋石機射程 +1.5、器械生命 +15%' },
 
   /* 民族制度：每族兩項，在要塞研究 */
@@ -326,6 +329,10 @@ const RULES = {
   /* 勝負：這些建築全數失去即戰敗；AI 沒有議事堂且兵力低於 surrender(資源價值) 就投降 */
   victory: { buildings: ['hall', 'barracks', 'range', 'stable', 'workshop', 'fortress'], surrender: 420 },
   /* 和平條約：這段時間不能交戰，國界升起光牆；秒數不受節奏影響 */
+  /* 外交：lot 每次進貢、tax 稅率、gift 進貢增加的好感、peace／ally 同意停戰與結盟的門檻、leave* 低於此值就毀約
+   * fade 每秒回到原點的速度、kill／raze 打他們扣的好感、thanks 打到他們的敵人時得到的比例、shame 背刺盟友時別國的反感 */
+  diplomacy: { lot: 200, tax: 0.2, taxLow: 0.05, poor: 120, gift: { silver: 16, other: 10 }, base: { easy: 40, normal: 30, hard: 20 }, peace: 50, ally: 75, leaveAlly: 45, leavePeace: 32, fade: 0.09, kill: 0.7, raze: 3, thanks: 0.35, shame: 15, offerRest: 60, aid: 150, aidMin: 260, aidCost: 5, minArmy: 5, guard: 70, rest: { aid: 90, attack: 60, defend: 60 }, tradeRate: 0.42, tradeShare: 0.5, tradeFavor: 0.8 },
+  diplomacies: { open: { name: '可以談判' }, fixed: { name: '固定隊伍' } },
   treaties: { 0: '沒有', 300: '5 分鐘', 600: '10 分鐘', 1200: '20 分鐘' },
   /* 開局圍牆：ring＝離議事堂的格數；strong＝石牆比木柵堅固的倍率 */
   fort: { ring: 11, min: 8, strong: 4.5 },
@@ -391,7 +398,7 @@ const RULES = {
     ally: [['綠', '#3f9a4a'], ['青', '#1f9e98'], ['天藍', '#7dbde8'], ['黃綠', '#9cc04a'], ['白', '#d6d9d6'], ['墨綠', '#2f5f45'], ['灰藍', '#7488a0']],
     foe:  [['紅', '#c4342b'], ['橙', '#e07b2a'], ['黃', '#dcae22'], ['桃紅', '#cf3f86'], ['暗紅', '#7a2028'], ['粉', '#eb9a90'], ['棕', '#8a5630'], ['紫', '#7d4bb0']],
     families: [['紅', '暗紅', '粉'], ['橙', '黃', '棕'], ['桃紅', '紫']],   // 有好幾個敵對陣營時，同陣營用相近的顏色
-    mark: { self: '#5aa2f0', ally: '#63d071', foe: '#ff4a38' }
+    mark: { self: '#5aa2f0', ally: '#63d071', neutral: '#ffd24a', foe: '#ff4a38' }
   },
   /* 限時（秒，0＝不限）；時間到比每隊平均分數 */
   limits: { 0: '不限', 600: '10 分', 900: '15 分', 1800: '30 分' },
